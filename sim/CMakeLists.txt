@@ -1,0 +1,38 @@
+# Simulador desktop: LVGL 9.2.2 (mesma versao do firmware) + SDL2, usando a MESMA interface (lib/civic_ui),
+# os MESMOS ativos (lib/civic_assets) e a MESMA logica (lib/civic_core) do firmware.
+find_package(SDL2 REQUIRED)
+
+set(LV_CONF_PATH ${CMAKE_SOURCE_DIR}/include/lv_conf.h CACHE STRING "" FORCE)
+set(LV_CONF_BUILD_DISABLE_EXAMPLES ON CACHE BOOL "" FORCE)
+set(LV_CONF_BUILD_DISABLE_DEMOS ON CACHE BOOL "" FORCE)
+set(LV_CONF_BUILD_DISABLE_THORVG_INTERNAL ON CACHE BOOL "" FORCE)
+FetchContent_Declare(lvgl
+  GIT_REPOSITORY https://github.com/lvgl/lvgl.git
+  GIT_TAG v9.2.2
+  GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(lvgl)
+target_compile_definitions(lvgl PUBLIC CIVIC_SIM=1)
+target_link_libraries(lvgl PUBLIC SDL2::SDL2 m)
+
+file(GLOB UI_SRC CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/lib/civic_ui/src/*.cpp)
+file(GLOB_RECURSE ASSET_SRC CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/lib/civic_assets/src/*.c)
+add_library(civic_ui_lib STATIC ${UI_SRC} ${ASSET_SRC})
+target_include_directories(civic_ui_lib PUBLIC
+  ${CMAKE_SOURCE_DIR}/lib/civic_ui/include
+  ${CMAKE_SOURCE_DIR}/lib/civic_assets/include)
+target_link_libraries(civic_ui_lib PUBLIC lvgl civic_core)
+
+add_library(civic_sim_lib STATIC sim_core.cpp headless.cpp)
+target_include_directories(civic_sim_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(civic_sim_lib PUBLIC civic_ui_lib)
+target_compile_options(civic_sim_lib PRIVATE -Wall -Wextra)
+
+add_executable(civic_sim main.cpp shots.cpp)
+target_link_libraries(civic_sim PRIVATE civic_sim_lib)
+
+if(CIVIC_BUILD_TESTS)
+  file(GLOB UI_TEST_SRC CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/ui_tests/*.cpp)
+  add_executable(civic_ui_tests ${UI_TEST_SRC})
+  target_link_libraries(civic_ui_tests PRIVATE civic_sim_lib doctest::doctest)
+  add_test(NAME civic_ui_tests COMMAND civic_ui_tests)
+endif()
