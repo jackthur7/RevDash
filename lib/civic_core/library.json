@@ -1,0 +1,8 @@
+{
+  "name": "civic_core",
+  "version": "0.1.0",
+  "description": "Logica do painel sem dependencia de hardware, Arduino ou LVGL (testada no PC).",
+  "build": { "srcDir": "src", "includeDir": "include" },
+  "frameworks": "*",
+  "platforms": "*"
+}

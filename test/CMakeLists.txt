@@ -1,0 +1,5 @@
+file(GLOB TEST_SRC CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp)
+add_executable(civic_tests ${TEST_SRC})
+target_link_libraries(civic_tests PRIVATE civic_core doctest::doctest)
+target_compile_options(civic_tests PRIVATE -Wall -Wextra)
+add_test(NAME civic_tests COMMAND civic_tests)
