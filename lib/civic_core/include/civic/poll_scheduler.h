@@ -28,6 +28,11 @@ class PollScheduler {
   // Resultado da consulta de 'p' (sucesso ou falha) para recuo/prazos.
   void report(Param p, bool ok, uint32_t now_ms);
 
+  // Itens que alguma tela/funcao precisa (bit i = item i). O RPM e sempre consultado (shift light e animacao).
+  // Itens nao desejados nao sao consultados: varios instrumentos com o mesmo item geram UMA consulta.
+  void setWantedMask(uint64_t m) { wanted_ = m | 1ull; }
+  uint64_t wantedMask() const { return wanted_; }
+
   uint32_t effectivePeriod(Param p) const;
   uint8_t failures(Param p) const { return fail_[idx(p)]; }
 
@@ -40,6 +45,7 @@ class PollScheduler {
   bool queried_once_[kParamCount];
   uint8_t fail_[kParamCount];
   bool last_was_rpm_ = false;
+  uint64_t wanted_ = ~0ull;
 };
 
 }  // namespace civic

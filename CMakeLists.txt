@@ -20,9 +20,19 @@ set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 
 # ---- Logica independente de hardware -------------------------------------------------
 file(GLOB CIVIC_CORE_SRC CONFIGURE_DEPENDS lib/civic_core/src/*.cpp)
+FetchContent_Declare(ArduinoJson
+  GIT_REPOSITORY https://github.com/bblanchon/ArduinoJson.git
+  GIT_TAG v7.4.2
+  GIT_SHALLOW TRUE)
+set(_civic_warn ${CMAKE_WARN_DEPRECATED})
+set(CMAKE_WARN_DEPRECATED FALSE)
+FetchContent_MakeAvailable(ArduinoJson)
+set(CMAKE_WARN_DEPRECATED ${_civic_warn})
 add_library(civic_core STATIC ${CIVIC_CORE_SRC})
+target_link_libraries(civic_core PUBLIC ArduinoJson)
 target_include_directories(civic_core PUBLIC lib/civic_core/include)
 target_compile_options(civic_core PRIVATE -Wall -Wextra)
+
 
 if(CIVIC_BUILD_TESTS)
   enable_testing()

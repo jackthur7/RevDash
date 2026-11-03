@@ -1,5 +1,7 @@
 #include "civic/sim_adapter.h"
 
+#include "civic/params.h"
+
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -151,8 +153,11 @@ bool SimAdapter::pidSupported(uint8_t pid) const {
       return true;
     case 0x0B: case 0x0F: case 0x44:
       return scenario_ != Scenario::Unsupported;
-    case 0x14: case 0x24:
-      return scenario_ == Scenario::AllParams;  // lambda/sondas so no cenario completo
+    case 0x04: case 0x11: case 0x33: case 0x46:  // outros PIDs comuns (somente no perfil simulado)
+      return scenario_ != Scenario::Unsupported;
+    case 0x14: case 0x24: case 0x0A: case 0x0E: case 0x10: case 0x1F: case 0x2C: case 0x2F: case 0x3C: case 0x43:
+    case 0x45: case 0x49: case 0x4A: case 0x4C: case 0x52: case 0x5A: case 0x5C: case 0x5E:
+      return scenario_ == Scenario::AllParams;  // lambda/sondas e demais so no cenario completo
     default:
       return false;
   }
@@ -281,22 +286,52 @@ void SimAdapter::formatResponse(const char* cmd, uint32_t now_ms) {
     snprintf(text_, sizeof text_, "NODATA");
     return;
   }
-  auto u8 = [](float v) { return (unsigned)(v < 0 ? 0 : (v > 255 ? 255 : v + 0.5f)); };
-  auto u16 = [](float v) { return (unsigned)(v < 0 ? 0 : (v > 65535 ? 65535 : v + 0.5f)); };
-  switch (pid) {
-    case 0x0C: snprintf(text_, sizeof text_, "410C%04X", u16(p.rpm * 4.0f)); break;
-    case 0x05: snprintf(text_, sizeof text_, "4105%02X", u8(p.coolant + 40.0f)); break;
-    case 0x42: snprintf(text_, sizeof text_, "4142%04X", u16(p.ecu_v * 1000.0f)); break;
-    case 0x0D: snprintf(text_, sizeof text_, "410D%02X", u8(p.speed)); break;
-    case 0x0F: snprintf(text_, sizeof text_, "410F%02X", u8(p.iat + 40.0f)); break;
-    case 0x0B: snprintf(text_, sizeof text_, "410B%02X", u8(p.map)); break;
-    case 0x06: snprintf(text_, sizeof text_, "4106%02X", u8((p.stft + 100.0f) * 128.0f / 100.0f)); break;
-    case 0x07: snprintf(text_, sizeof text_, "4107%02X", u8((p.ltft + 100.0f) * 128.0f / 100.0f)); break;
-    case 0x24: snprintf(text_, sizeof text_, "4124%04X%04X", u16(p.lambda * 32768.0f), u16(p.wb_v * 8192.0f)); break;
-    case 0x44: snprintf(text_, sizeof text_, "4144%04X", u16(p.cmd_eq * 32768.0f)); break;
-    case 0x14: snprintf(text_, sizeof text_, "4114%02XFF", u8(p.narrow_v * 200.0f)); break;
-    default: snprintf(text_, sizeof text_, "NODATA"); break;
+  // Itens do catalogo com formula linear: codifica o valor fisico simulado nos bytes brutos.
+  for (int i = 0; i < kParamCount; ++i) {
+    const ParamInfo& pi = paramInfo(i);
+    if (pi.source != Source::Ecu || pi.pid != pid || !pi.queried) continue;
+    const float t_s = (float)scenarioTime(now_ms) / 1000.0f;
+    uint8_t data[4] = {0, 0, 0, 0};
+    if (static_cast<Param>(i) == Param::LambdaWide) {
+      const unsigned a = (unsigned)(p.lambda / paramInfo(Param::LambdaWide).scale + 0.5f);
+      const unsigned b = (unsigned)(p.wb_v / paramInfo(Param::LambdaWideVolt).scale + 0.5f);
+      data[0] = (uint8_t)(a >> 8); data[1] = (uint8_t)a; data[2] = (uint8_t)(b >> 8); data[3] = (uint8_t)b;
+    } else {
+      float v;
+      switch (static_cast<Param>(i)) {
+        case Param::Rpm: v = p.rpm; break;
+        case Param::Coolant: v = p.coolant; break;
+        case Param::EcuVoltage: v = p.ecu_v; break;
+        case Param::Speed: v = p.speed; break;
+        case Param::IntakeAir: v = p.iat; break;
+        case Param::Map: v = p.map; break;
+        case Param::FuelTrimShort: v = p.stft; break;
+        case Param::FuelTrimLong: v = p.ltft; break;
+        case Param::CmdEquivRatio: v = p.cmd_eq; break;
+        case Param::NarrowVolt: v = p.narrow_v; break;
+        case Param::EngineLoad: v = 15.0f + p.rpm / 100.0f; break;
+        case Param::Throttle: v = 12.0f + p.rpm / 120.0f; break;
+        case Param::Baro: v = 93.0f; break;
+        case Param::AmbientTemp: v = 26.0f; break;
+        case Param::RunTime: v = t_s; break;
+        default: v = 0.5f * (pi.typ_min + pi.typ_max) + 0.1f * (pi.typ_max - pi.typ_min) * std::sin(t_s / 2.0f); break;
+      }
+      float raw = (v - pi.offset) / pi.scale + 0.5f;
+      if (raw < 0) raw = 0;
+      if (pi.val_bytes == 2) {
+        const unsigned r = raw > 65535.0f ? 65535u : (unsigned)raw;
+        data[0] = (uint8_t)(r >> 8);
+        data[1] = (uint8_t)r;
+      } else {
+        data[0] = (uint8_t)(raw > 255.0f ? 255 : (unsigned)raw);
+        if (pi.data_bytes > 1) data[1] = 0xFF;  // ex.: 0x14, byte B sem uso
+      }
+    }
+    int n = snprintf(text_, sizeof text_, "41%02X", pid);
+    for (int k = 0; k < pi.data_bytes && k < 4; ++k) n += snprintf(text_ + n, sizeof text_ - (size_t)n, "%02X", data[k]);
+    return;
   }
+  snprintf(text_, sizeof text_, "NODATA");
 }
 
 }  // namespace civic

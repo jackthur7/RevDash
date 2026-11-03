@@ -2,6 +2,7 @@
 // com relogio virtual (deterministico). Nao exercitam Bluetooth nem ELM327/ECU reais.
 #include <doctest/doctest.h>
 
+#include "civic/catalog.h"
 #include "civic/obd_session.h"
 #include "civic/sim_adapter.h"
 
@@ -229,4 +230,125 @@ TEST_CASE("sessao: RPM atualiza bem mais rapido que parametros lentos") {
   r.run(20000);
   const Snapshot s = r.snap();
   CHECK(s.readings[(int)Param::Rpm].samples > 5 * s.readings[(int)Param::Coolant].samples);
+}
+
+// ------------------------------------------------------------ consultas sob demanda e pausa
+TEST_CASE("sessao: so consulta os itens que alguma tela usa (mascara de itens desejados)") {
+  Rig r(Scenario::AllParams);
+  r.session.setWantedMask(itemBit(Param::Coolant));  // RPM entra sempre
+  r.run(15000);
+  const Snapshot s = r.snap();
+  CHECK(s.readings[(int)Param::Rpm].samples > 20);
+  CHECK(s.readings[(int)Param::Coolant].samples > 2);
+  CHECK(s.readings[(int)Param::Map].samples == 0);      // suportado, mas nenhuma tela pede
+  CHECK(s.readings[(int)Param::Throttle].samples == 0);
+  CHECK(s.readings[(int)Param::Map].errors == 0);
+  // pedir depois passa a consultar
+  r.session.setWantedMask(itemBit(Param::Coolant) | itemBit(Param::Throttle));
+  r.run(8000);
+  CHECK(r.snap().readings[(int)Param::Throttle].samples > 2);
+}
+
+TEST_CASE("sessao: o mesmo item em varios instrumentos gera uma unica consulta") {
+  // a mascara e por item: dois instrumentos com 'obd.coolant' marcam o mesmo bit
+  uint64_t m = 0;
+  m |= itemBit(Param::Coolant);
+  m |= itemBit(Param::Coolant);
+  CHECK(m == itemBit(Param::Coolant));
+  Rig r(Scenario::Idle);
+  r.session.setWantedMask(m);
+  r.run(20000);
+  const Snapshot s = r.snap();
+  // periodo do liquido: 2 s => cerca de 9 consultas em ~18 s uteis, nunca uma por instrumento/atualizacao de tela
+  CHECK(s.readings[(int)Param::Coolant].samples <= 12);
+  CHECK(s.readings[(int)Param::Coolant].samples >= 5);
+}
+
+TEST_CASE("sessao: dependencias de itens calculados sao incluidas") {
+  const uint64_t m = withDependencies(itemBit(Param::VoltageBest));
+  CHECK((m & itemBit(Param::EcuVoltage)) != 0);
+  CHECK((m & itemBit(Param::AdapterVoltage)) != 0);
+  CHECK((m & itemBit(Param::Rpm)) != 0);
+}
+
+TEST_CASE("sessao: pausa desconecta sem consultar e retoma sozinha") {
+  Rig r(Scenario::Idle);
+  r.run(8000);
+  REQUIRE(r.snap().link == LinkState::EcuOk);
+  CHECK(r.snap().discovered);
+  r.session.setPaused(true);
+  r.run(100);
+  Snapshot s = r.snap();
+  CHECK(s.paused);
+  CHECK(s.link == LinkState::Disconnected);
+  CHECK(r.q(s, Param::Rpm) == Quality::Stale);  // nao parece atual
+  const uint32_t total = s.queries_total;
+  r.run(5000);
+  CHECK(r.snap().queries_total == total);        // nenhuma consulta durante a pausa
+  CHECK(r.session.state() == ObdSession::State::Paused);
+  r.session.setPaused(false);
+  r.run(9000);
+  s = r.snap();
+  CHECK_FALSE(s.paused);
+  CHECK(s.link == LinkState::EcuOk);
+  CHECK(r.q(s, Param::Rpm) == Quality::Valid);
+}
+
+TEST_CASE("catalogo: disponibilidade - nao verificado, disponivel e nao suportado") {
+  Snapshot s;
+  CHECK(availability(s, Param::Rpm) == Availability::Unverified);  // sem descoberta
+  CHECK(availability(s, Param::LinkStateItem) == Availability::Available);
+  CHECK(availability(s, Param::VoltageBest) == Availability::Available);
+  s.discovered = true;
+  s.readings[(int)Param::Map].unsupported = true;
+  CHECK(availability(s, Param::Map) == Availability::Unsupported);
+  CHECK(availability(s, Param::Rpm) == Availability::Available);
+  CHECK(availability(s, Param::HeapFree) == Availability::Unsupported);  // sem leitura de memoria (simulador)
+  fillDerived(s, 1000, DerivedExtras{123});
+  CHECK(availability(s, Param::HeapFree) == Availability::Available);
+  Rig r(Scenario::Unsupported);
+  r.run(10000);
+  Snapshot sn = r.snap();
+  CHECK(availability(sn, Param::Map) == Availability::Unsupported);
+  CHECK(availability(sn, Param::Rpm) == Availability::Available);
+  CHECK(availability(sn, Param::Throttle) == Availability::Unsupported);  // PID nao suportado neste perfil
+}
+
+TEST_CASE("catalogo: tensao calculada usa a ECU e cai para o adaptador, identificando a origem") {
+  Snapshot s;
+  const uint32_t now = 5000;
+  s.readings[(int)Param::AdapterVoltage].addSample(13.5f, now, 20);
+  fillDerived(s, now, DerivedExtras{});
+  CHECK(s.readings[(int)Param::VoltageBest].value == doctest::Approx(13.5f));
+  CHECK(s.readings[(int)Param::VoltageBest].via == (uint8_t)Param::AdapterVoltage);
+  s.readings[(int)Param::EcuVoltage].addSample(14.1f, now, 20);
+  fillDerived(s, now, DerivedExtras{});
+  CHECK(s.readings[(int)Param::VoltageBest].value == doctest::Approx(14.1f));
+  CHECK(s.readings[(int)Param::VoltageBest].via == (uint8_t)Param::EcuVoltage);
+  // ambas antigas: sem valor (nao mantem um numero velho como se fosse atual)
+  fillDerived(s, now + 60000, DerivedExtras{});
+  CHECK_FALSE(s.readings[(int)Param::VoltageBest].has_value);
+}
+
+TEST_CASE("catalogo: PIDs adicionais decodificam pelas formulas do SAE J1979") {
+  float a, b;
+  bool h;
+  const uint8_t one[] = {0x80};
+  decodeParam(Param::EngineLoad, one, 1, a, b, h);
+  CHECK(a == doctest::Approx(50.2f).epsilon(0.01));
+  decodeParam(Param::TimingAdvance, one, 1, a, b, h);
+  CHECK(a == doctest::Approx(0.0f));            // 0x80/2-64
+  decodeParam(Param::OilTemp, one, 1, a, b, h);
+  CHECK(a == doctest::Approx(88.0f));
+  decodeParam(Param::FuelPressure, one, 1, a, b, h);
+  CHECK(a == doctest::Approx(384.0f));
+  const uint8_t two[] = {0x01, 0x2C};
+  decodeParam(Param::Maf, two, 2, a, b, h);
+  CHECK(a == doctest::Approx(3.0f));            // 300/100
+  decodeParam(Param::FuelRate, two, 2, a, b, h);
+  CHECK(a == doctest::Approx(15.0f));           // 300/20
+  decodeParam(Param::CatTemp, two, 2, a, b, h);
+  CHECK(a == doctest::Approx(-10.0f));          // 300/10-40
+  decodeParam(Param::Ethanol, one, 1, a, b, h);
+  CHECK(a == doctest::Approx(50.2f).epsilon(0.01));
 }

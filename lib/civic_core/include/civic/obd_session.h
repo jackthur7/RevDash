@@ -2,6 +2,7 @@
 // Maquina de estados da aquisicao OBD: conexao, inicializacao do ELM327, descoberta de PIDs,
 // consultas priorizadas (uma pendente por vez), deteccao de perda da ECU/adaptador e reconexao.
 // Nao bloqueia: service() e chamado em laco e apenas avanca o estado.
+#include <atomic>
 #include <cstdint>
 
 #include "civic/link_state.h"
@@ -26,13 +27,18 @@ struct SessionConfig {
 
 class ObdSession {
  public:
-  enum class State : uint8_t { WaitReconnect, BtConnecting, Init, Discover, Running };
+  enum class State : uint8_t { WaitReconnect, BtConnecting, Init, Discover, Running, Paused };
 
   ObdSession(IObdAdapter& adapter, VehicleStore& store, const SessionConfig& cfg = SessionConfig());
 
   void begin(uint32_t now_ms);
   void service(uint32_t now_ms);          // chamar com frequencia; nao bloqueia
   void requestReconnect(uint32_t now_ms); // acao do usuario / reinicio da conexao
+
+  // Itens necessarios as telas/funcoes (mascara de bits por indice de Param). Seguro entre threads.
+  void setWantedMask(uint64_t m) { wanted_.store(m | 1ull); }
+  // Pausa/retoma a aquisicao (desconecta o adaptador SEM alterar a configuracao Bluetooth). Seguro entre threads.
+  void setPaused(bool p) { pause_req_.store(p); }
 
   State state() const { return state_; }
   bool ecuOk() const { return ecu_ok_; }
@@ -80,6 +86,8 @@ class ObdSession {
   uint8_t timeout_streak_ = 0;
   uint32_t rate_start_ms_ = 0;
   uint32_t rate_count_ = 0;
+  std::atomic<uint64_t> wanted_{~0ull};
+  std::atomic<bool> pause_req_{false};
 };
 
 }  // namespace civic

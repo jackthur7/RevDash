@@ -30,6 +30,7 @@ void PollScheduler::setSupported(Param p, bool s) { supported_[idx(p)] = s; }
 bool PollScheduler::eligible(Param p, bool include_ecu) const {
   const ParamInfo& info = paramInfo(p);
   if (!info.queried || !supported_[idx(p)]) return false;
+  if (((wanted_ >> idx(p)) & 1ull) == 0) return false;
   if (info.source == Source::Ecu && !include_ecu) return false;
   return true;
 }

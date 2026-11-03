@@ -29,6 +29,8 @@ struct Snapshot {
   uint32_t link_since_ms = 0;
   Reading readings[kParamCount];
   bool simulated = false;        // DEMO/simulador: leituras vem do SimAdapter
+  bool discovered = false;       // a descoberta de PIDs desta sessao ja foi concluida (disponibilidade verificada)
+  bool paused = false;           // aquisicao OBD pausada de proposito (ex.: durante a personalizacao)
   uint32_t connect_attempts = 0;
   uint32_t next_attempt_in_ms = 0;
   uint32_t queries_total = 0;    // consultas concluidas (qualquer resultado)

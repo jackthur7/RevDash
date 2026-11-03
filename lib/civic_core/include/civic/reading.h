@@ -22,6 +22,7 @@ struct Reading {
   uint32_t errors = 0;          // respostas invalidas, NO DATA ou timeouts
   float interval_ema_ms = 0.0f; // media movel do intervalo entre amostras validas
   uint16_t latency_ms = 0;      // ultima latencia consulta->resposta (ms)
+  uint8_t via = 0xFF;           // itens calculados: indice do item de origem efetivamente usado (0xFF = nenhum)
 
   Quality quality(uint32_t now_ms, uint32_t stale_after_ms) const {
     if (unsupported) return Quality::Unsupported;

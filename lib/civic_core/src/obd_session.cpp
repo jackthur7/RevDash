@@ -32,6 +32,10 @@ void ObdSession::begin(uint32_t now_ms) {
   reconnect_.reset();
   rate_start_ms_ = now_ms;
   rate_count_ = 0;
+  store_.update([](Snapshot& s) {
+    s.discovered = false;
+    s.paused = false;
+  });
   setLink(LinkState::Disconnected, now_ms);
 }
 
@@ -50,6 +54,27 @@ void ObdSession::countCompletion(uint32_t now_ms) {
 }
 
 void ObdSession::service(uint32_t now_ms) {
+  const bool want_pause = pause_req_.load();
+  if (want_pause && state_ != State::Paused) {
+    adapter_.disconnect();
+    req_ = Req::None;
+    ecu_ok_ = false;
+    invalidateReadings(false);
+    setLink(LinkState::Disconnected, now_ms);
+    store_.update([](Snapshot& s) {
+      s.paused = true;
+      s.next_attempt_in_ms = 0;
+    });
+    state_ = State::Paused;
+    return;
+  }
+  if (!want_pause && state_ == State::Paused) {
+    store_.update([](Snapshot& s) { s.paused = false; });
+    reconnect_.reset();  // retoma tentando conectar de imediato
+    state_ = State::WaitReconnect;
+  }
+  if (state_ == State::Paused) return;
+
   // taxa efetiva de consultas concluidas, atualizada a cada segundo
   if ((uint32_t)(now_ms - rate_start_ms_) >= 1000) {
     const float dt = (float)(uint32_t)(now_ms - rate_start_ms_) / 1000.0f;
@@ -149,6 +174,7 @@ void ObdSession::scheduleNext(uint32_t now_ms) {
     startDiscover(now_ms);
     return;
   }
+  sched_.setWantedMask(wanted_.load());
   Param p;
   if (!sched_.next(now_ms, ecu_ok_, p)) return;
   const ParamInfo& info = paramInfo(p);
@@ -270,6 +296,7 @@ void ObdSession::finishDiscovery(uint32_t now_ms) {
   ecu_fail_streak_ = 0;
   last_ecu_ok_ms_ = now_ms;
   state_ = State::Running;
+  store_.update([](Snapshot& s) { s.discovered = true; });
   setLink(LinkState::EcuOk, now_ms);
 }
 
