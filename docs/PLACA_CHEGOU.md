@@ -43,6 +43,8 @@ Faça nesta ordem. Cada etapa tem um critério de sucesso; **se falhar, pare e a
    (troque `COM5` pela sua porta). Se ficar em `Connecting...`, segure **BOOT**, toque em **RST** e solte o BOOT quando começar a gravar.
 5. Siga a partir do passo 3 abaixo (tela de cores/toque). O Windows precisa de um **cabo de dados**; o Gerenciador de Dispositivos é o jeito mais rápido de saber se a placa foi detectada.
 
+**Erros comuns no Windows:** `FileNotFoundError ... pkg-installing` (caminho longo demais) → use pastas curtas: `setx PLATFORMIO_CORE_DIR C:\pio` (reabra o PowerShell) e clone o projeto em `C:\RevDash`; `git config --global core.longpaths true` ajuda.
+
 ### Linux
 ```bash
 pip install platformio
