@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <string>
 
+#include "civic/layout.h"
 #include "headless.h"
 
 namespace sim {
@@ -88,6 +89,53 @@ int generateScreenshots(const std::string& dir) {
     r.advance(9000);
     tap(r, kNavDiag);
     fails += !shot(r, dir, "14_diagnostico_nao_suportado.png");
+  }
+  {
+    // tema personalizado (montado como o editor faria): mostrador de RPM, liquido, oleo e acelerador
+    HeadlessRig r(Scenario::AllParams);
+    civic::Layout l = civic::defaultLayout();
+    l.name = "Esportivo";
+    l.style.accent = 0xFF7A00;
+    l.style.bg = 0x080808;
+    civic::Page p;
+    p.id = "painel";
+    p.title = "Painel";
+    civic::Widget g;
+    g.type = civic::WType::Gauge; g.item = "obd.rpm"; g.x = 6; g.y = 30; g.w = 170; g.h = 170; g.min = 0; g.max = 8000; g.size = 3; g.label = "rpm";
+    g.zones = {{5500, civic::kInherit}, {8000, (int32_t)0xFF4538}};
+    p.widgets.push_back(g);
+    auto val = [&](const char* item, const char* label, int y) {
+      civic::Widget v;
+      v.type = civic::WType::Value; v.item = item; v.label = label; v.x = 184; v.y = y; v.w = 130; v.h = 52; v.size = 3; v.bg = (int32_t)l.style.panel; v.decimals = 0;
+      p.widgets.push_back(v);
+    };
+    val("obd.coolant", "Líquido", 30);
+    val("obd.oil_temp", "Óleo", 88);
+    val("obd.throttle", "Acelerador", 146);
+    civic::Widget b;
+    b.type = civic::WType::Button; b.label = "Menu"; b.action = "settings"; b.x = 4; b.y = 204; b.w = 100; b.h = 34;
+    p.widgets.push_back(b);
+    civic::Widget d = b;
+    d.label = "Diag."; d.action = "diag"; d.x = 110;
+    p.widgets.push_back(d);
+    l.pages = {p};
+    civic::HttpRequest rq;
+    rq.method = "POST";
+    rq.path = "/api/layout/save";
+    rq.body = civic::serializeLayout(l);
+    const civic::HttpResponse rs = r.api().handle(rq);
+    if (rs.status != 200) { printf("ERRO tema personalizado: %s\n", rs.body.c_str()); ++fails; }
+    r.advance(9000);
+    fails += !shot(r, dir, "15_personalizado_esportivo.png");
+  }
+  {
+    HeadlessRig r(Scenario::Idle);
+    r.advance(6000);
+    tap(r, kNavAdj);
+    fails += !shot(r, dir, "16_ajustes_personalizar.png");
+    r.tap(150, 218);
+    r.advance(300);
+    fails += !shot(r, dir, "17_personalizar_tela.png");
   }
   return fails ? 1 : 0;
 }

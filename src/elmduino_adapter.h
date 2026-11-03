@@ -15,6 +15,7 @@ class ElmduinoAdapter : public civic::IObdAdapter {
 
   void connect(uint32_t now_ms) override;  // bloqueia somente a tarefa OBD (SerialBT.connect)
   void disconnect() override;
+  void release() override;  // encerra a pilha Bluetooth (libera memoria); connect() a reinicia
   civic::AdapterLink link() override;
   bool start(const char* cmd, uint32_t timeout_ms, uint32_t now_ms) override;
   civic::ReqState poll(uint32_t now_ms) override;

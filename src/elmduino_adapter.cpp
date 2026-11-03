@@ -94,6 +94,15 @@ void ElmduinoAdapter::disconnect() {
   link_ = AdapterLink::Disconnected;
 }
 
+void ElmduinoAdapter::release() {
+  pending_ = false;
+  if (bt_started_) {
+    bt_.end();
+    bt_started_ = false;
+  }
+  link_ = AdapterLink::Disconnected;
+}
+
 AdapterLink ElmduinoAdapter::link() {
   if (link_ == AdapterLink::Connected && !bt_.connected(0)) {
     link_ = AdapterLink::Disconnected;

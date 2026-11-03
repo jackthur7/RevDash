@@ -22,6 +22,12 @@ void loop() { hwtestLoop(); }
 #include "civic/sim_adapter.h"
 #include "civic/vehicle_store.h"
 #include "civic_ui/app.h"
+#include "civic/api.h"
+#include "civic/layout_store.h"
+#include "civic/webasset.h"
+#include "civic_assets/assets.h"
+#include "customize_service.h"
+#include "littlefs_store.h"
 #include "nvs_store.h"
 
 #if defined(CIVIC_MODE_REAL)
@@ -47,6 +53,11 @@ static civic::ObdSession g_session(g_adapter, g_store, makeSessionConfig());
 static NvsSettingsStore g_nvs;
 static civic::SettingsManager g_settings(g_nvs);
 static civic::App* g_app = nullptr;
+static LittleFsStore g_fs;
+static civic::LayoutBridge g_bridge;
+static civic::LayoutStore* g_layouts = nullptr;
+static civic::ApiService* g_api = nullptr;
+static CustomizeService* g_cust = nullptr;
 static volatile bool g_reconnect = false;
 static TaskHandle_t g_obd_task = nullptr;
 
@@ -54,6 +65,18 @@ static uint32_t tickCb() { return millis(); }
 static uint32_t uiNow(void*) { return millis(); }
 static void uiBacklight(void*, uint8_t pct) { smartdisplay_lcd_set_backlight((float)pct / 100.0f); }
 static void uiReconnect(void*) { g_reconnect = true; }
+static void uiWanted(void*, uint64_t m) { g_session.setWantedMask(m); }
+static void uiPaused(void*, bool p) { g_session.setPaused(p); }
+static int uiHeap(void*) { return (int)(ESP.getFreeHeap() / 1024); }
+static void uiCustStop(void*) { if (g_cust) g_cust->stop(); }
+static bool uiCustStart(void*, civic::CustomizeInfo* info) {
+  // Padrao seguro: pausa a aquisicao e libera a pilha Bluetooth ANTES de subir o Wi-Fi (memoria e radio).
+  g_session.setPaused(true);
+  for (int i = 0; i < 60 && !g_store.snapshot(millis()).paused; ++i) delay(50);
+  if (g_cust && g_cust->start(info)) return true;
+  g_session.setPaused(false);  // nao subiu: volta a adquirir
+  return false;
+}
 
 // Aquisicao OBD independente da pagina aberta e do desenho da tela.
 static void obdTask(void*) {
@@ -142,7 +165,33 @@ void setup() {
   svc.now_ms = uiNow;
   svc.set_backlight = uiBacklight;
   svc.request_reconnect = uiReconnect;
+  svc.customize_start = uiCustStart;
+  svc.customize_stop = uiCustStop;
+  svc.set_wanted = uiWanted;
+  svc.set_obd_paused = uiPaused;
+  svc.heap_kb = uiHeap;
+  const bool fs_ok = g_fs.begin();  // sem LittleFS o painel usa o tema padrao e a personalizacao fica indisponivel
+  g_layouts = new civic::LayoutStore(g_fs, kRpmFrameCount);
+  civic::ApiDeps deps;
+  deps.store = &g_store;
+  deps.fs = &g_fs;
+  deps.layouts = g_layouts;
+  deps.host = &g_bridge;
+  deps.editor = civic::webEditorAsset();
+  deps.info.mode = kSimulated ? "demo" : "real";
+  deps.info.simulated = kSimulated;
+  deps.info.builtin_frames = kRpmFrameCount;
+  deps.now_ms = [] { return (uint32_t)millis(); };
+  deps.heap_kb = [] { return (int)(ESP.getFreeHeap() / 1024); };
+  deps.on_exit = [] { g_bridge.requestExit(); };
+  g_api = new civic::ApiService(deps);
+  g_cust = new CustomizeService(*g_api);
   g_app = new civic::App(g_store, g_settings, svc, kSimulated);
+  if (fs_ok) {
+    g_app->setMediaStore(&g_fs);
+    g_app->setLayout(g_layouts->load());  // tema salvo, ultimo valido (.bak) ou padrao
+  }
+  g_app->attachBridge(&g_bridge);
   g_app->begin();  // mostra Honda + Gengar; o brilho salvo e aplicado aqui
   lv_timer_handler();
   lv_timer_handler();

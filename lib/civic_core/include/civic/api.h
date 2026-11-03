@@ -74,6 +74,7 @@ class ApiService {
   HttpResponse layoutPost(const std::string& action, const HttpRequest& req);
   HttpResponse filesList();
   HttpResponse fileChunk(const HttpRequest& req);
+  HttpResponse fileRead(const HttpRequest& req);
   HttpResponse fileDelete(const HttpRequest& req);
   HttpResponse profiles(const HttpRequest& req, const std::string& action);
   HttpResponse reportJson(bool ok, const Report& rep, int fail_status = 422);

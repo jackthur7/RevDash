@@ -235,20 +235,22 @@ void App::updateSettings() {
 void App::buildCustomize() {
   lv_obj_t* s = newScreen();
   makeStatus(s, &st_dot_, &st_link_);
-  label(s, fontFor(2), kText, "Personalizar", 8, 28, 200);
+  label(s, fontFor(2), kText, "Personalizar", 8, 24, 200);
   if (customizing_) {
-    label(s, fontFor(1), kDim, "Wi-Fi", 8, 56, 70);
-    label(s, fontFor(1), kText, cinfo_.ssid, 84, 56, 228);
-    label(s, fontFor(1), kDim, "Senha", 8, 78, 70);
-    label(s, fontFor(1), kText, cinfo_.password, 84, 78, 228);
-    label(s, fontFor(1), kDim, "Abrir", 8, 100, 70);
-    label(s, fontFor(1), kAccent, cinfo_.url, 84, 100, 228);
-    label(s, fontFor(0), kDim, "Conecte o celular ou PC à rede acima e abra o endereço no navegador.", 8, 124, 304);
-    c_obd_ = label(s, fontFor(0), kWarn, "", 8, 140, 304);
-    label(s, fontFor(1), kText, "Manter OBD ativo", 8, 160, 200);
+    label(s, fontFor(1), kDim, "Wi-Fi", 8, 50, 70);
+    label(s, fontFor(1), kText, cinfo_.ssid, 84, 50, 228);
+    label(s, fontFor(1), kDim, "Senha", 8, 70, 70);
+    label(s, fontFor(1), kText, cinfo_.password, 84, 70, 228);
+    label(s, fontFor(1), kDim, "Abrir", 8, 90, 70);
+    label(s, fontFor(1), kAccent, cinfo_.url, 84, 90, 228);
+    lv_obj_t* note = label(s, fontFor(0), kDim, "Conecte o celular ou PC à rede acima e abra o endereço no navegador.", 8, 116, 304);
+    lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
+    c_obd_ = label(s, fontFor(0), kWarn, "", 8, 144, 304);
+    lv_label_set_long_mode(c_obd_, LV_LABEL_LONG_WRAP);
+    label(s, fontFor(1), kText, "Manter OBD ativo", 8, 172, 200);
     c_switch_ = lv_switch_create(s);
-    lv_obj_set_pos(c_switch_, 236, 154);
-    lv_obj_set_size(c_switch_, 64, 32);
+    lv_obj_set_pos(c_switch_, 244, 166);
+    lv_obj_set_size(c_switch_, 56, 28);
     lv_obj_set_style_bg_color(c_switch_, C(kPanelHi), LV_PART_MAIN);
     lv_obj_set_style_bg_color(c_switch_, C(kAccent), (lv_style_selector_t)LV_PART_INDICATOR | LV_STATE_CHECKED);
     lv_obj_set_style_bg_color(c_switch_, C(kText), LV_PART_KNOB);
@@ -283,7 +285,7 @@ void App::updateCustomize() {
   updateStatusBar();
   if (!c_obd_) return;
   if (keep_obd_) setText(c_obd_, "OBD ativo (experimental): Wi-Fi e Bluetooth dividem o rádio; a latência pode piorar.");
-  else setText(c_obd_, "OBD pausado durante a edição. Volta sozinho ao sair.");
+  else setText(c_obd_, "OBD pausado durante a edição; volta ao sair.");
 }
 
 }  // namespace civic

@@ -17,6 +17,8 @@ class IObdAdapter {
   // transportes bloqueantes, retornar apos concluir; o resultado e lido por link().
   virtual void connect(uint32_t now_ms) = 0;
   virtual void disconnect() = 0;
+  // Libera recursos do radio/pilha (usado ao pausar para liberar memoria ao Wi-Fi do editor). Reconecta em connect().
+  virtual void release() {}
   virtual AdapterLink link() = 0;
 
   // Envia um comando ("ATZ", "010C1", "ATRV"...). false se ocupado ou sem enlace.

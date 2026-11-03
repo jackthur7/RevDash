@@ -6,10 +6,13 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <vector>
 
+#include "dir_file_store.h"
 #include "headless.h"
+#include "http_server.h"
 #include "sim_core.h"
 
 namespace sim {
@@ -92,7 +95,9 @@ int main(int argc, char** argv) {
   civic::Scenario scenario = civic::Scenario::Drive;
   int zoom = 3;
   uint32_t boot_ms = 0;
-  std::string settings_file, shots_dir, record_dir;
+  std::string settings_file, shots_dir, record_dir, data_dir = "revdash_data";
+  int editor_port = 8765;
+  bool editor_now = false;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     auto next = [&]() -> const char* { return i + 1 < argc ? argv[++i] : ""; };
@@ -106,6 +111,9 @@ int main(int argc, char** argv) {
     else if (a == "--settings") settings_file = next();
     else if (a == "--boot-ms") boot_ms = (uint32_t)std::atoi(next());
     else if (a == "--shots") shots_dir = next();
+    else if (a == "--data") data_dir = next();
+    else if (a == "--editor") editor_now = true;
+    else if (a == "--editor-port") editor_port = std::atoi(next());
     else if (a == "--record") record_dir = next();
     else if (a == "--shot-dir") g_shot_dir = next();
     else if (a == "--list" || a == "--help" || a == "-h") {
@@ -128,9 +136,36 @@ int main(int argc, char** argv) {
   lv_sdl_window_set_title(disp, "RevDash - SIMULADOR (320x240)");
   lv_sdl_mouse_create();
 
-  sim::SimCore core(scenario, settings_file, nullptr, boot_ms);
+  sim::DirFileStore store(data_dir);  // imagens e temas do usuario (equivalente ao LittleFS da placa)
+  sim::SimCore core(scenario, settings_file, &store, boot_ms);
   g_core = &core;
+  std::unique_ptr<sim::HttpServer> server;
+  auto startServer = [&]() {
+    if (server && server->running()) return true;
+    server.reset(new sim::HttpServer(*core.api, editor_port));
+    return server->start();
+  };
+  core.on_customize_start = [&](civic::CustomizeInfo* i) {
+    if (!startServer()) {
+      snprintf(i->note, sizeof i->note, "Porta %d ocupada: use --editor-port.", editor_port);
+      return false;
+    }
+    snprintf(i->url, sizeof i->url, "http://127.0.0.1:%d", editor_port);
+    printf("editor: http://127.0.0.1:%d\n", editor_port);
+    fflush(stdout);
+    return true;
+  };
+  core.on_customize_stop = [&]() {
+    if (server) server->stop();
+    printf("editor encerrado\n");
+    fflush(stdout);
+  };
   core.begin(SDL_GetTicks());
+  if (editor_now) {
+    if (startServer()) printf("editor: http://127.0.0.1:%d\n", editor_port);
+    else fprintf(stderr, "nao foi possivel abrir a porta %d\n", editor_port);
+    fflush(stdout);
+  }
   SDL_AddEventWatch(keyWatch, nullptr);
   usage();
   printf("\ncenario inicial: %s\n", civic::scenarioName(scenario));

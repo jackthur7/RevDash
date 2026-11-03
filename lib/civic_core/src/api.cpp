@@ -102,6 +102,7 @@ HttpResponse ApiService::handle(const HttpRequest& req) {
   if (get && p == "/api/layout") return layoutGet();
   if (post && p.rfind("/api/layout/", 0) == 0) return layoutPost(p.substr(12), req);
   if (get && p == "/api/files") return filesList();
+  if (get && p == "/api/file") return fileRead(req);
   if (post && p == "/api/file") return fileChunk(req);
   if (post && p == "/api/file/delete") return fileDelete(req);
   if (get && p == "/api/profiles") return profiles(req, "list");
@@ -308,6 +309,22 @@ HttpResponse ApiService::fileChunk(const HttpRequest& req) {
   } else {
     doc["done"] = false;
   }
+  return json(200, doc);
+}
+
+// Leitura em pedacos (para previa e exportacao): GET /api/file?name=img_a.bin&offset=0 -> {"size":N,"data":"<base64 de ate 3 kB>"}
+HttpResponse ApiService::fileRead(const HttpRequest& req) {
+  const std::string name = queryParam(req.query, "name");
+  const long off = atol(queryParam(req.query, "offset").c_str());
+  if (!isSafeFileName(name)) return err(400, "nome de arquivo inválido");
+  auto r = d_.fs->open(name);
+  if (!r) return err(404, "arquivo não existe");
+  if (off < 0 || (size_t)off > r->size()) return err(400, "deslocamento inválido");
+  uint8_t buf[3072];
+  const size_t n = r->readAt((size_t)off, buf, sizeof buf);
+  JsonDocument doc;
+  doc["size"] = (uint32_t)r->size();
+  doc["data"] = base64Encode(buf, n);
   return json(200, doc);
 }
 

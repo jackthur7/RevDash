@@ -37,3 +37,13 @@ Tudo abaixo está **não verificado**. O que foi verificado fica no README (test
 - [ ] Artes finais da apresentação (Honda e Gengar **são placeholders**) e da animação (os quadros são figuras-palito demonstrativas); faixas de RPM dos quadros e limite de troca **demonstrativos** (5000 rpm, não validado para o Civic).
 - [ ] Escala da barra de RPM (8000 rpm) é apenas visual.
 - [ ] Texto/legibilidade ao sol e à noite; contraste das cores.
+
+## Personalização (editor web) — só a placa confirma
+- [ ] **Wi-Fi AP real** do ESP32-2432S028R: alcance dentro do carro, celulares que recusam redes sem internet, senha digitada na tela de 320×240.
+- [ ] **Memória com Wi-Fi + Bluetooth**: os limiares (≥ 70 kB livres, bloco ≥ 40 kB) e o "custo" de 60 pontos por página são estimativas; medir com `status`.
+- [ ] **Coexistência Bluetooth/Wi-Fi**: a política padrão pausa o OBD; "Manter OBD ativo" (experimental) pode piorar latência/estabilidade — medir antes de confiar.
+- [ ] **LittleFS**: tempo de gravação, desgaste, comportamento sem energia no meio de "Salvar" (a gravação é atômica no nível dos arquivos; o teste de queda de energia não foi feito).
+- [ ] Leitura de imagens `.bin` do LittleFS sem copiar para a RAM: verificada no simulador (RGB565); confirmar no ESP32 e o caso RGB565+alfa.
+- [ ] Desempenho do desenho de imagens do usuário e da animação por arquivos (SPI + leitura da flash) — fluidez e impacto na latência OBD.
+- [ ] Compatibilidade do editor em navegadores de celular (testado só em Chromium desktop com Playwright; importação de vídeo depende do codec do navegador).
+- [ ] Prévia web × LVGL: diferenças conferidas apenas no simulador (docs/screens/comparacao_previa_lvgl.png).

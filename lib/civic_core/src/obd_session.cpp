@@ -57,6 +57,7 @@ void ObdSession::service(uint32_t now_ms) {
   const bool want_pause = pause_req_.load();
   if (want_pause && state_ != State::Paused) {
     adapter_.disconnect();
+    adapter_.release();
     req_ = Req::None;
     ecu_ok_ = false;
     invalidateReadings(false);

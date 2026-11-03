@@ -354,8 +354,8 @@ void App::startCustomize() {
 }
 
 void App::exitCustomizeNow() {
+  if (svc_.customize_stop) svc_.customize_stop(svc_.user);  // idempotente: tambem encerra um editor aberto por outro caminho
   if (customizing_) {
-    if (svc_.customize_stop) svc_.customize_stop(svc_.user);
     customizing_ = false;
     if (svc_.set_obd_paused) svc_.set_obd_paused(svc_.user, false);
   }

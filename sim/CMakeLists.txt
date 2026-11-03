@@ -29,7 +29,9 @@ target_include_directories(civic_web PUBLIC ${CMAKE_SOURCE_DIR}/lib/civic_web/in
 target_link_libraries(civic_web PUBLIC civic_core)
 target_link_libraries(civic_ui_lib PUBLIC lvgl civic_core civic_web)
 
-add_library(revdash_sim_lib STATIC sim_core.cpp headless.cpp)
+add_library(revdash_sim_lib STATIC sim_core.cpp headless.cpp http_server.cpp)
+find_package(Threads REQUIRED)
+target_link_libraries(revdash_sim_lib PUBLIC Threads::Threads)
 target_include_directories(revdash_sim_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(revdash_sim_lib PUBLIC civic_ui_lib)
 target_compile_options(revdash_sim_lib PRIVATE -Wall -Wextra)

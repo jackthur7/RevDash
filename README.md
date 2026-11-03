@@ -1,6 +1,6 @@
 # RevDash
 
-Painel automotivo para um **Honda Civic Sport 2019 (2.0 Flex, manual)** em uma placa **ESP32-2432S028R** ("Cheap Yellow Display", tela TFT touch 2,8", 320 × 240 na horizontal). O ESP32 fala **direto com um ELM327 Bluetooth** (sem celular nem internet) e mostra RPM, temperatura, tensão, diagnóstico, uma animação guiada pelo RPM e um shift light.
+Painel automotivo para um **Honda Civic Sport 2019 (2.0 Flex, manual)** em uma placa **ESP32-2432S028R** ("Cheap Yellow Display", tela TFT touch 2,8", 320 × 240 na horizontal). O ESP32 fala **direto com um ELM327 Bluetooth** (sem celular nem internet) e mostra RPM, temperatura, tensão, diagnóstico, uma animação guiada pelo RPM e um shift light. **O visual é configurável pelo navegador** (editor web local no celular ou PC): você escolhe quais informações exibir, como apresentá-las e como organizar as páginas, sem editar C++ nem recompilar.
 
 > **Estado honesto:** tudo aqui foi **compilado e testado no computador** (testes automatizados + simulador). **Nada foi testado na placa nem no carro** — a placa ainda não tinha chegado. Compilar e simular **não provam** que o painel funciona no carro. Veja [`docs/PENDENCIAS.md`](docs/PENDENCIAS.md) para a lista do que só o hardware pode confirmar e [`docs/PLACA_CHEGOU.md`](docs/PLACA_CHEGOU.md) para o roteiro do primeiro dia.
 
@@ -13,7 +13,18 @@ Painel automotivo para um **Honda Civic Sport 2019 (2.0 Flex, manual)** em uma p
 | **HWTEST** (`pio run -e hwtest`) | Teste de cores, toque e calibração de toque de 3 pontos. | `pio run -e hwtest -t upload` |
 | **Simulador desktop** | A **mesma interface LVGL** numa janela 320×240 (ampliável), mouse = toque. | `./build/sim/revdash_sim` |
 
-Telas: apresentação (**somente** logo Honda + Gengar, 2,5 s ou toque) → painel (RPM, água, tensão, conexão, brilho) → diagnóstico (valor, origem, idade e Hz de cada leitura, latências) → animação por RPM → ajustes (limite do shift light, aviso, brilho, reconectar). O aviso de troca aparece sobre qualquer página.
+Telas: apresentação (**somente** logo Honda + Gengar, 2,5 s ou toque) → páginas do **tema** (o tema padrão tem o painel com RPM, água, tensão, conexão, brilho e a página da animação por RPM) → diagnóstico (todo o catálogo: valor, origem, idade e Hz, latências) → ajustes (limite do shift light, aviso, brilho, reconectar, **Personalizar**). O aviso de troca e o selo SIMULAÇÃO aparecem sobre qualquer página, independentemente do tema.
+
+## Personalizar (editor web)
+
+Em **Ajustes → Personalizar** a placa cria uma rede Wi-Fi própria (WPA2, senha aleatória mostrada na tela) e serve o editor em `http://192.168.4.1` — local, sem internet, conta ou nuvem. No simulador: `tools/run_sim.sh --editor` (`http://127.0.0.1:8765`).
+
+* Catálogo com **todas** as informações disponíveis (PIDs padrão do modo 01, tensão do adaptador, estado da conexão, taxa/latência, memória, itens calculados), com busca e etiquetas *Disponível / Não verificado / Não suportado*; nada é inventado.
+* Páginas e instrumentos (valor, barra, mostrador, texto, imagem, estado, botão, animação RPM) arrastáveis e redimensionáveis em grade; cores, fontes embutidas, faixas e escalas; prévia em 320×240; **Pré-visualizar no RevDash** × **Salvar e aplicar**; **Restaurar padrão**.
+* Inicialização e animação com suas imagens (convertidas no navegador), sequência a partir de imagens ou **vídeo** (quadros extraídos no navegador); perfis, exportação/importação de pacotes (sem PIN/MAC/senhas).
+* Durante a edição o OBD fica pausado por padrão (libera rádio e memória); gravação atômica com cópia de segurança.
+
+Guia completo, limites reais e o que ainda depende da placa: [`docs/PERSONALIZAR.md`](docs/PERSONALIZAR.md) · formato do tema: [`docs/FORMATO_TEMA.md`](docs/FORMATO_TEMA.md) · antes × depois: [`docs/ANTES_DEPOIS.md`](docs/ANTES_DEPOIS.md).
 
 Capturas (**do simulador**, 320×240 ampliadas 2×, geradas por `revdash_sim --shots`): [`docs/screens/`](docs/screens/).
 
@@ -91,11 +102,16 @@ Apresentação inicial: ela termina por tempo (`--boot-ms`, padrão 2500) ou com
 
 ```bash
 ctest --test-dir build --output-on-failure      # roda os dois executáveis abaixo
-./build/test/civic_tests                         # lógica (codec, escalonador, sessão, shift light, quadros, boot, configurações)
-./build/sim/civic_ui_tests                       # interface real em framebuffer com tempo virtual
+./build/test/civic_tests                         # lógica (codec, catálogo, layout/validação, armazenamento, API, sessão, shift light…)
+./build/sim/civic_ui_tests                       # interface real em framebuffer com tempo virtual (layouts, persistência, mídia…)
+
+# editor web de ponta a ponta (Chromium + Playwright contra o simulador; manual, não roda no CI):
+npm i playwright && npx playwright install chromium
+xvfb-run -a bash -c './build/sim/revdash_sim --editor --scenario all-params --data /tmp/rd --zoom 1 & sleep 3; node tools/e2e_editor.js; kill %1'
 ```
 
 * **Lógica (`test/`)**: parser/codec do ELM327 (respostas válidas, incompletas e inválidas, NO DATA, UNABLE TO CONNECT, AT RV), decodificação dos PIDs, qualidade da leitura (zero válido × sem dado × não suportado × antigo, estouro do `millis`), escalonador (prioridade do RPM, períodos, recuo), política de reconexão, sessão completa contra o emulador (todos os cenários, uma consulta pendente por vez, frequência e latência medidas), shift light, seletor de quadros, apresentação, persistência.
+* **Personalização (`test/test_layout.cpp`, `test_store_api.cpp`, `sim/ui_tests/test_layouts.cpp`, `tools/e2e_editor.js`)**: JSON inválido/tipos/faixas, versão futura, posição fora da tela, itens desconhecidos, caminhos inseguros, limites da placa, contraste, animação; gravação atômica com falha de escrita/renomeação/espaço, backup e restauração do padrão, perfis; API (sem rota de comandos ao carro); envio de imagens em pedaços (retomada, falta de espaço, arquivo inválido); layouts reais no LVGL, sensores ausentes/dado antigo, shift light após reorganizar páginas, consultas sob demanda, persistência após reinício, imagem do usuário renderizada, pausa/retomada do OBD ao personalizar; E2E do editor (adicionar instrumento, buscar dado, arrastar, salvar, prévia sem gravar, cancelar, imagem, animação por imagens e por vídeo, exportar/importar, restaurar, sair).
 * **Interface (`sim/ui_tests/`)**: apresentação só com 2 imagens e sem texto; encerra por tempo/toque; toque consumido (não aciona o botão de baixo); não repete em reconexões; valores do painel; dado antigo não aparece como atual; "SIMULAÇÃO" nas páginas funcionais; aviso de troca sobre a página animada sem capturar toque; histerese do shift light e dos quadros; estado neutro; persistência só quando muda.
 
 Não há teste da biblioteca ELMduino (usada como está). O parser próprio (`lib/civic_core/src/obd_codec.cpp`) é totalmente testado.
@@ -133,7 +149,9 @@ O firmware usa **Bluetooth Classic SPP** (`BluetoothSerial`, PIN legado via `set
 
 ## Substituir as artes
 
-Tudo vem de PNGs em `assets/` convertidos para imagens LVGL **na flash** (nenhum quadro é descomprimido na RAM; só o quadro atual é referenciado):
+> **Sem recompilar:** use o editor web (Personalizar → Inicialização / Animação RPM). O que segue é só para trocar as artes **embutidas** (padrão de fábrica).
+
+As artes embutidas vêm de PNGs em `assets/` convertidos para imagens LVGL **na flash** (nenhum quadro é descomprimido na RAM; só o quadro atual é referenciado):
 
 ```bash
 pip install Pillow pypng lz4
@@ -153,8 +171,9 @@ python tools/build_assets.py        # PNG -> lib/civic_assets/src/images/*.c  (u
 ```
 lib/civic_core/    lógica pura C++17 (sem Arduino/LVGL): reading, params, obd_codec, poll_scheduler,
                    obd_session (máquina de estados), sim_adapter (ELM327+veículo simulados), shift_light,
-                   frame_selector, boot_sequence, settings, vehicle_store          -> testada no PC
-lib/civic_ui/      páginas LVGL (boot, painel, diagnóstico, animação, ajustes, aviso de troca) -> firmware E simulador
+                   frame_selector, boot_sequence, settings, vehicle_store, catalog, layout (JSON), layout_store, file_store, media, api -> testada no PC
+lib/civic_ui/      renderizador de páginas por layout (valor, barra, mostrador, texto, imagem, estado, botão, animação RPM), páginas internas, aviso de troca -> firmware E simulador
+lib/civic_web/     editor web embutido (web/editor.html comprimido; tools/build_web.py)
 lib/civic_assets/  fontes e imagens geradas (flash)
 lib/esp32_smartdisplay/  driver do display/touch/backlight (vendorizado, com patches — veja VENDORED.md)
 src/               só o que é de hardware: main, ElmduinoAdapter (BluetoothSerial + ELMduino), NVS, HWTEST
@@ -179,13 +198,14 @@ sim/               simulador SDL, plataforma headless (tempo virtual) e testes d
 
 ## Tamanho do firmware e memória (do **build**, não de medição em execução)
 
-| Env | Flash usada | App partition | RAM estática (`.data`+`.bss`) |
-|---|---|---|---|
-| `real` | 1 871 131 B (1,78 MiB) | 44,6 % de 4 194 304 B | 44 860 B (13,7 % dos 327 680 B reportados) |
-| `demo` | 1 086 063 B | 25,9 % | 25 164 B |
-| `hwtest` | 546 619 B | 13,0 % | 24 372 B |
+| Env | Flash usada | App partition (0x2E0000 = 3 014 656 B) | RAM estática (`.data`+`.bss`) | IRAM |
+|---|---|---|---|---|
+| `real` | 2 622 207 B | 87 % | 67 436 B (20,6 % dos 327 680 B reportados) | 123 059 / 131 072 B (**93,9 %**, folga 8 kB) |
+| `demo` | 1 906 775 B | 63 % | 51 448 B | 87 647 B (66,9 %) |
+| `real-v2` / `real-v3` | 2 623 175 B / 2 621 423 B | 87 % | — | — |
+| `hwtest` | 623 263 B | 21 % | — | — |
 
-`partitions.csv`: app 0x3E0000 = 4 063 232 B (sem OTA nesta versão), NVS, coredump (o PlatformIO calcula o percentual sobre os 4 MiB da flash). `real-v2` e `real-v3` também compilam (1 872 107 B e 1 870 207 B). No `real`, **IRAM em 91,3 %** (119 635 de 131 072 B; folga de ~11 kB). Heap livre/mínimo em execução com Bluetooth ativo, fragmentação e pilha da tarefa OBD **não foram medidos** (comando `status` mostra isso na placa).
+`partitions.csv`: app 0x2E0000 (sem OTA nesta versão), **LittleFS 1 MiB** (temas, perfis e imagens do usuário), NVS, coredump. O `real` cresceu ~750 kB em relação à v0.1 (Wi-Fi + servidor web + ArduinoJson + LittleFS + renderizador de layouts); a **IRAM do `real` está quase cheia** (8 kB) — qualquer recurso novo que use IRAM pode estourar o link. Heap livre/mínimo em execução com Bluetooth ou Wi-Fi ativos, fragmentação e pilha das tarefas **não foram medidos** (comando `status` mostra isso na placa). Os números acima são do **build**, não de medições em execução.
 
 ## Latência ELM327 ↔ ESP32
 
