@@ -10,7 +10,9 @@ constexpr uint16_t kPayloadLen = 128;
 }
 
 ElmduinoAdapter::ElmduinoAdapter(const char* name, const char* mac, const char* pin)
-    : name_(name), mac_(mac), pin_(pin) {}
+    : name_(name), mac_(mac), pin_(pin) {
+  elm_.payload = nullptr;  // so passa a existir em startBluetooth() (sem usar ELM327::begin)
+}
 
 void ElmduinoAdapter::startBluetooth() {
   if (bt_started_) return;

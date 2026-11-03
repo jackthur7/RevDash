@@ -155,11 +155,11 @@ sim/               simulador SDL, plataforma headless (tempo virtual) e testes d
 
 | Env | Flash usada | App partition | RAM estática (`.data`+`.bss`) |
 |---|---|---|---|
-| `real` | 1 871 111 B (1,78 MiB) | 44,6 % de 4 063 232 B | 44 860 B (13,7 % dos 327 680 B reportados) |
-| `demo` | 1 086 039 B | 25,9 % | 25 164 B |
+| `real` | 1 871 131 B (1,78 MiB) | 44,6 % de 4 194 304 B | 44 860 B (13,7 % dos 327 680 B reportados) |
+| `demo` | 1 086 063 B | 25,9 % | 25 164 B |
 | `hwtest` | 546 619 B | 13,0 % | 24 372 B |
 
-`partitions.csv`: app 0x3E0000 (sem OTA nesta versão), NVS, coredump. No `real`, **IRAM em 91,3 %** (119 635 de 131 072 B; folga de ~11 kB). Heap livre/mínimo em execução com Bluetooth ativo, fragmentação e pilha da tarefa OBD **não foram medidos** (comando `status` mostra isso na placa).
+`partitions.csv`: app 0x3E0000 = 4 063 232 B (sem OTA nesta versão), NVS, coredump (o PlatformIO calcula o percentual sobre os 4 MiB da flash). `real-v2` e `real-v3` também compilam (1 872 107 B e 1 870 207 B). No `real`, **IRAM em 91,3 %** (119 635 de 131 072 B; folga de ~11 kB). Heap livre/mínimo em execução com Bluetooth ativo, fragmentação e pilha da tarefa OBD **não foram medidos** (comando `status` mostra isso na placa).
 
 ## Latência ELM327 ↔ ESP32
 
