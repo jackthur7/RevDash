@@ -160,14 +160,15 @@ Layout defaultLayout() {
   rpm.decimals = 0;
   rpm.show_state = true;
   main.widgets.push_back(rpm);
-  Widget c1 = mk(WType::Value, 6, 140, 152, 48);
+  Widget c1 = mk(WType::Value, 6, 138, 152, 52);
   c1.item = "obd.coolant";
   c1.label = "Líq. arrefecimento";
   c1.size = 3;
   c1.decimals = 0;
   c1.bg = (int32_t)l.style.panel;
+  c1.zones = {{105.0f, kInherit}, {1000.0f, (int32_t)l.style.err}};  // acima de 105 °C o valor fica vermelho
   main.widgets.push_back(c1);
-  Widget c2 = mk(WType::Value, 162, 140, 152, 48);
+  Widget c2 = mk(WType::Value, 162, 138, 152, 52);
   c2.item = "calc.voltage";
   c2.label = "Tensão";
   c2.size = 3;

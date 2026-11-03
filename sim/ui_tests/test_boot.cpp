@@ -4,13 +4,13 @@
 #include "helpers.h"
 
 using namespace uitest;
-using civic::Page;
+using civic::View;
 using civic::Scenario;
 
 TEST_CASE("boot: mostra SOMENTE as duas imagens - sem texto, indicador ou barra") {
   sim::HeadlessRig rig(Scenario::Drive);
   rig.advance(200);
-  REQUIRE(rig.app().page() == Page::Boot);
+  REQUIRE(rig.app().view() == View::Boot);
   lv_obj_t* scr = lv_screen_active();
   CHECK(countLabels(scr) == 0);                      // nenhum texto
   CHECK(lv_obj_get_child_count(scr) == 2);           // apenas Honda e Gengar
@@ -27,19 +27,19 @@ TEST_CASE("boot: mostra SOMENTE as duas imagens - sem texto, indicador ou barra"
 TEST_CASE("boot: dura 2,5 s por padrao e abre o painel mesmo sem conexao OBD") {
   sim::HeadlessRig rig(Scenario::AdapterNoEcu);
   rig.advance(2400);
-  CHECK(rig.app().page() == Page::Boot);
+  CHECK(rig.app().view() == View::Boot);
   rig.advance(200);
-  CHECK(rig.app().page() == Page::Dashboard);
+  CHECK(rig.app().pageId() == "painel");
   CHECK(rig.app().boot().reason() == civic::BootSequence::EndReason::Timeout);
 }
 
 TEST_CASE("boot: um toque em qualquer ponto encerra imediatamente") {
   sim::HeadlessRig rig(Scenario::Drive);
   rig.advance(500);
-  REQUIRE(rig.app().page() == Page::Boot);
+  REQUIRE(rig.app().view() == View::Boot);
   rig.press(250, 40);
   rig.advance(60);
-  CHECK(rig.app().page() == Page::Dashboard);
+  CHECK(rig.app().pageId() == "painel");
   CHECK(rig.app().boot().reason() == civic::BootSequence::EndReason::Touch);
   rig.release();
 }
@@ -51,15 +51,15 @@ TEST_CASE("boot: o toque que pula a apresentacao e consumido e nao aciona o bota
   rig.advance(120);
   rig.release();
   rig.advance(120);
-  CHECK(rig.app().page() == Page::Dashboard);  // nao abriu o diagnostico
+  CHECK(rig.app().pageId() == "painel");  // nao abriu o diagnostico
   tap(rig, kDashDiag);                         // um novo toque funciona normalmente
-  CHECK(rig.app().page() == Page::Diagnostics);
+  CHECK(rig.app().view() == View::Diagnostics);
 }
 
 TEST_CASE("boot: a conexao OBD inicia em segundo plano durante a apresentacao") {
   sim::HeadlessRig rig(Scenario::Drive);
   rig.advance(1200);
-  REQUIRE(rig.app().page() == Page::Boot);
+  REQUIRE(rig.app().view() == View::Boot);
   const civic::Snapshot s = rig.core().store.snapshot(rig.now());
   CHECK(s.connect_attempts >= 1);
   CHECK(s.link != civic::LinkState::Disconnected);
@@ -72,8 +72,8 @@ TEST_CASE("boot: nao se repete em reconexoes") {
   bool saw_disconnect = false;
   for (int i = 0; i < 2400; ++i) {  // 24 s
     rig.advance(10);
-    if (rig.app().page() == Page::Dashboard) was_dashboard = true;
-    if (was_dashboard && rig.app().page() == Page::Boot) saw_boot_again = true;
+    if (rig.app().pageId() == "painel") was_dashboard = true;
+    if (was_dashboard && rig.app().view() == View::Boot) saw_boot_again = true;
     if (rig.core().store.snapshot(rig.now()).link == civic::LinkState::Disconnected) saw_disconnect = true;
   }
   CHECK(was_dashboard);

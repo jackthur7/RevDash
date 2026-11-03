@@ -5,6 +5,8 @@
 #include <cstring>
 
 #include "civic_ui/anim_config.h"
+#include "civic_assets/assets.h"
+#include "civic/webasset.h"
 
 namespace sim {
 
@@ -41,9 +43,12 @@ civic::ISettingsStore& pick(SimCore& c, const std::string& file) {
 }
 }  // namespace
 
-SimCore::SimCore(civic::Scenario scenario, const std::string& settings_file, uint32_t boot_ms)
+SimCore::SimCore(civic::Scenario scenario, const std::string& settings_file, civic::IFileStore* ext_fs, uint32_t boot_ms)
     : session(adapter, store),
       settings(pick(*this, settings_file)),
+      own_fs(ext_fs ? nullptr : new civic::MemoryFileStore(512 * 1024)),
+      fs(ext_fs ? ext_fs : own_fs.get()),
+      layouts(*fs, (int)kRpmFrameCount),
       boot_ms_(boot_ms),
       scenario_(scenario) {}
 // observacao: 'pick' usa membros ja construidos (mem_store/file_store sao declarados antes de 'settings').
@@ -56,6 +61,21 @@ void SimCore::svcReconnect(void* u) {
   c->session.requestReconnect(c->now_);
 }
 
+bool SimCore::svcCustStart(void* u, civic::CustomizeInfo* i) {
+  SimCore* c = static_cast<SimCore*>(u);
+  snprintf(i->ssid, sizeof i->ssid, "(simulador)");
+  snprintf(i->password, sizeof i->password, "-");
+  snprintf(i->url, sizeof i->url, "http://127.0.0.1:8765");
+  if (c->on_customize_start) return c->on_customize_start(i);
+  return true;
+}
+void SimCore::svcCustStop(void* u) {
+  SimCore* c = static_cast<SimCore*>(u);
+  if (c->on_customize_stop) c->on_customize_stop();
+}
+void SimCore::svcWanted(void* u, uint64_t m) { static_cast<SimCore*>(u)->session.setWantedMask(m); }
+void SimCore::svcPaused(void* u, bool p) { static_cast<SimCore*>(u)->session.setPaused(p); }
+
 void SimCore::begin(uint32_t now_ms) {
   now_ = now_ms;
   settings.load();
@@ -67,8 +87,28 @@ void SimCore::begin(uint32_t now_ms) {
   svc.now_ms = svcNow;
   svc.set_backlight = svcBacklight;
   svc.request_reconnect = svcReconnect;
+  svc.customize_start = svcCustStart;
+  svc.customize_stop = svcCustStop;
+  svc.set_wanted = svcWanted;
+  svc.set_obd_paused = svcPaused;
   svc.user = this;
-  app.reset(new civic::App(store, settings, svc, /*simulated=*/true, boot_ms_));
+  app.reset(new civic::App(store, settings, svc, /*simulated=*/true));
+  app->setMediaStore(fs);
+  app->setLayout(layouts.load());  // tema salvo (ou o padrao se nao houver/for invalido)
+  if (boot_ms_) app->setBootMsOverride(boot_ms_);
+  app->attachBridge(&bridge);
+  civic::ApiDeps d;
+  d.store = &store;
+  d.fs = fs;
+  d.layouts = &layouts;
+  d.host = &bridge;
+  d.info.mode = "simulador";
+  d.info.simulated = true;
+  d.info.builtin_frames = (int)kRpmFrameCount;
+  d.now_ms = [this] { return now_; };
+  d.on_exit = [this] { bridge.requestExit(); };
+  d.editor = civic::webEditorAsset();
+  api.reset(new civic::ApiService(d));
   app->begin();
   session.begin(now_ms);  // a conexao inicia em segundo plano, sem bloquear a apresentacao
 }

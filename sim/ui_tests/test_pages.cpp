@@ -10,13 +10,13 @@
 #include "helpers.h"
 
 using namespace uitest;
-using civic::Page;
+using civic::View;
 using civic::Scenario;
 
 TEST_CASE("painel: RPM numerico em marcha lenta") {
   sim::HeadlessRig rig(Scenario::Idle);
   rig.advance(9000);
-  REQUIRE(rig.app().page() == Page::Dashboard);
+  REQUIRE(rig.app().pageId() == "painel");
   const int rpm = rpmValue(rig);
   CHECK(rpm > 780);
   CHECK(rpm < 920);
@@ -36,7 +36,7 @@ TEST_CASE("painel: adaptador sem ECU - RPM indisponivel, tensao do adaptador ide
   CHECK(std::string(rig.app().rpmText()) == "----");
   CHECK(findLabel(lv_screen_active(), "Adaptador sem ECU"));
   CHECK(findLabel(lv_screen_active(), "SEM DADOS DE RPM"));
-  CHECK(findLabel(lv_screen_active(), "Tensão (adaptador)"));
+  CHECK(findLabel(lv_screen_active(), "Tensão (adapt.)"));  // origem do valor identificada
 }
 
 TEST_CASE("painel: dado antigo nao fica parecendo atual apos perda de comunicacao") {
@@ -54,23 +54,27 @@ TEST_CASE("painel: dado antigo nao fica parecendo atual apos perda de comunicaca
 TEST_CASE("simulacao: indicada nas paginas funcionais, ausente na apresentacao") {
   sim::HeadlessRig rig(Scenario::Drive);
   rig.advance(300);
-  CHECK(findLabel(lv_screen_active(), "SIMULAÇÃO") == nullptr);
+  {
+    lv_obj_t* l = findLabel(lv_layer_top(), "SIMULAÇÃO");  // o selo fica na camada superior, fora do controle do tema
+    REQUIRE(l);
+    CHECK_FALSE(visible(l));  // oculto durante a apresentacao
+  }
   rig.advance(3000);
   auto badge_visible = [&] {
-    lv_obj_t* l = findLabel(lv_screen_active(), "SIMULAÇÃO");
+    lv_obj_t* l = findLabel(lv_layer_top(), "SIMULAÇÃO");
     return l && visible(l);
   };
   CHECK(badge_visible());                      // painel
   tap(rig, kDashDiag);
-  CHECK(rig.app().page() == Page::Diagnostics);
+  CHECK(rig.app().view() == View::Diagnostics);
   CHECK(badge_visible());
   tap(rig, kBackDiag);
   tap(rig, kDashAnim);
-  CHECK(rig.app().page() == Page::Animation);
+  CHECK(rig.app().pageId() == "animacao");
   CHECK(badge_visible());
   tap(rig, kBackAnim);
   tap(rig, kDashAdj);
-  CHECK(rig.app().page() == Page::Settings);
+  CHECK(rig.app().view() == View::Settings);
   CHECK(badge_visible());
 }
 
@@ -78,16 +82,16 @@ TEST_CASE("navegacao por toque entre as paginas") {
   sim::HeadlessRig rig(Scenario::Idle);
   rig.advance(3000);
   tap(rig, kDashDiag);
-  CHECK(rig.app().page() == Page::Diagnostics);
+  CHECK(rig.app().view() == View::Diagnostics);
   tap(rig, kBackDiag);
-  CHECK(rig.app().page() == Page::Dashboard);
+  CHECK(rig.app().pageId() == "painel");
   tap(rig, kDashAnim);
-  CHECK(rig.app().page() == Page::Animation);
+  CHECK(rig.app().pageId() == "animacao");
   tap(rig, kBackAnim);
   tap(rig, kDashAdj);
-  CHECK(rig.app().page() == Page::Settings);
+  CHECK(rig.app().view() == View::Settings);
   tap(rig, kBackAnim);
-  CHECK(rig.app().page() == Page::Dashboard);
+  CHECK(rig.app().pageId() == "painel");
 }
 
 TEST_CASE("brilho: botao percorre os niveis e atualiza o backlight") {
@@ -110,12 +114,17 @@ TEST_CASE("diagnostico: origem, idade, dado antigo e nao suportado") {
   lv_obj_t* scr = lv_screen_active();
   CHECK(findLabel(scr, "01 0C"));        // origem do RPM
   CHECK(findLabel(scr, "AT RV"));         // origem da tensao do adaptador
-  CHECK(findLabel(scr, "N/SUP."));        // MAP/IAT: nao suportados
   CHECK(findLabel(scr, "Lat. ECU"));      // latencia medida
   CHECK(findLabel(scr, "cons./s"));       // taxa efetiva
-  tap(rig, kPageBtn);
-  CHECK(findLabel(scr, "Lambda medida"));
-  CHECK(findLabel(scr, "N/SUP."));        // lambda wideband nao suportada neste perfil
+  CHECK_FALSE(findLabel(scr, "N/SUP.")); // itens suportados vem primeiro; os nao suportados ficam nas ultimas paginas
+  bool saw_unsup = false, saw_lambda = false;
+  for (int i = 0; i < 8 && !(saw_unsup && saw_lambda); ++i) {
+    tap(rig, kPageBtn);
+    saw_unsup |= findLabel(scr, "N/SUP.") != nullptr;   // MAP/IAT/lambda wideband: nao suportados neste perfil
+    saw_lambda |= findLabel(scr, "Lambda medida") != nullptr;
+  }
+  CHECK(saw_unsup);
+  CHECK(saw_lambda);
 }
 
 TEST_CASE("diagnostico: dado antigo aparece com valor retido e idade, nunca como atual") {
@@ -187,7 +196,7 @@ TEST_CASE("shift light: aviso destacado aparece sobre a pagina animada e nao cap
   sim::HeadlessRig rig(Scenario::Drive);
   rig.advance(3000);
   tap(rig, kDashAnim);
-  REQUIRE(rig.app().page() == Page::Animation);
+  REQUIRE(rig.app().pageId() == "animacao");
   bool seen = false;
   for (int i = 0; i < 4000 && !seen; ++i) {
     rig.advance(20);
@@ -203,7 +212,7 @@ TEST_CASE("shift light: aviso destacado aparece sobre a pagina animada e nao cap
   }
   CHECK(banner_shown);
   tap(rig, kBackAnim);  // o botao Voltar continua funcionando com o aviso aceso
-  CHECK(rig.app().page() == Page::Dashboard);
+  CHECK(rig.app().pageId() == "painel");
 }
 
 // -------------------------------------------------------------------------- animacao
@@ -268,7 +277,7 @@ TEST_CASE("animacao: RPM antigo/invalido entra em estado neutro e indica perda d
   sim::HeadlessRig rig(Scenario::EcuDropout);
   rig.advance(11000);
   tap(rig, kDashAnim);
-  REQUIRE(rig.app().page() == Page::Animation);
+  REQUIRE(rig.app().pageId() == "animacao");
   rig.advance(300);
   CHECK(rig.app().frameNeutral());
   CHECK(rig.app().frameIndex() == 0);
@@ -286,7 +295,7 @@ TEST_CASE("ajustes: limite de troca configuravel, persistente e gravado so quand
     sim::HeadlessRig rig(Scenario::Idle, file);
     rig.advance(3000);
     tap(rig, kDashAdj);
-    REQUIRE(rig.app().page() == Page::Settings);
+    REQUIRE(rig.app().view() == View::Settings);
     CHECK(findLabel(lv_screen_active(), "DEMONSTRATIVO"));  // valor demonstrativo identificado
     CHECK(rig.core().settings.get().shift_rpm == civic::kDemoShiftRpm);
     rig.advance(3000);

@@ -6,12 +6,41 @@
 #include <cstring>
 
 #include "civic_assets/assets.h"
-#include "civic_ui/theme.h"
 
 namespace civic {
 namespace ui {
 
-using namespace civic::theme;  // cores definidas em civic_ui/theme.h
+// Paleta ativa = estilo do layout em uso (trocada ao aplicar um tema). Os padroes ficam em civic/layout.h (Style).
+struct Palette {
+  uint32_t bg = 0x0B0E14, panel = 0x161C28, panelHi = 0x252F42, text = 0xFFFFFF, dim = 0x9AA5B8;
+  uint32_t ok = 0x2ECC71, warn = 0xFFB300, err = 0xFF4538, info = 0x4DAAFF, accent = 0x19D3F5;
+};
+inline Palette& pal() {
+  static Palette p;
+  return p;
+}
+#define kBg (::civic::ui::pal().bg)
+#define kPanel (::civic::ui::pal().panel)
+#define kPanelHi (::civic::ui::pal().panelHi)
+#define kText (::civic::ui::pal().text)
+#define kDim (::civic::ui::pal().dim)
+#define kOk (::civic::ui::pal().ok)
+#define kWarn (::civic::ui::pal().warn)
+#define kErr (::civic::ui::pal().err)
+#define kInfo (::civic::ui::pal().info)
+#define kAccent (::civic::ui::pal().accent)
+
+// Fontes embutidas permitidas nos layouts (indice = Widget::size).
+inline const lv_font_t* fontFor(int size) {
+  switch (size) {
+    case 0: return &civic_font_12;
+    case 1: return &civic_font_16;
+    case 2: return &civic_font_20;
+    case 3: return &civic_font_28;
+    case 4: return &civic_num_36;
+    default: return &civic_num_72;
+  }
+}
 
 inline lv_color_t C(uint32_t hex) { return lv_color_hex(hex); }
 

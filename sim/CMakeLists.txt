@@ -23,7 +23,11 @@ add_library(civic_ui_lib STATIC ${UI_SRC} ${ASSET_SRC})
 target_include_directories(civic_ui_lib PUBLIC
   ${CMAKE_SOURCE_DIR}/lib/civic_ui/include
   ${CMAKE_SOURCE_DIR}/lib/civic_assets/include)
-target_link_libraries(civic_ui_lib PUBLIC lvgl civic_core)
+file(GLOB WEB_SRC CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/lib/civic_web/src/*.cpp)
+add_library(civic_web STATIC ${WEB_SRC})
+target_include_directories(civic_web PUBLIC ${CMAKE_SOURCE_DIR}/lib/civic_web/include)
+target_link_libraries(civic_web PUBLIC civic_core)
+target_link_libraries(civic_ui_lib PUBLIC lvgl civic_core civic_web)
 
 add_library(revdash_sim_lib STATIC sim_core.cpp headless.cpp)
 target_include_directories(revdash_sim_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

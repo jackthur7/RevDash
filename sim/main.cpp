@@ -91,7 +91,7 @@ void usage() {
 int main(int argc, char** argv) {
   civic::Scenario scenario = civic::Scenario::Drive;
   int zoom = 3;
-  uint32_t boot_ms = civic::theme::kSplashMs;
+  uint32_t boot_ms = 0;
   std::string settings_file, shots_dir, record_dir;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
@@ -128,7 +128,7 @@ int main(int argc, char** argv) {
   lv_sdl_window_set_title(disp, "RevDash - SIMULADOR (320x240)");
   lv_sdl_mouse_create();
 
-  sim::SimCore core(scenario, settings_file, boot_ms);
+  sim::SimCore core(scenario, settings_file, nullptr, boot_ms);
   g_core = &core;
   core.begin(SDL_GetTicks());
   SDL_AddEventWatch(keyWatch, nullptr);

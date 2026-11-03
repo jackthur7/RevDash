@@ -1,0 +1,8 @@
+{
+  "name": "civic_web",
+  "version": "0.1.0",
+  "description": "Editor web do RevDash embutido (HTML+JS comprimido com gzip, gerado por tools/build_web.py).",
+  "build": { "srcDir": "src", "includeDir": "include" },
+  "frameworks": "*",
+  "platforms": "*"
+}

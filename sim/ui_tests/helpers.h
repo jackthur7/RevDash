@@ -4,6 +4,7 @@
 #include <string>
 
 #include "headless.h"
+#include "civic/media.h"
 
 namespace uitest {
 
@@ -43,6 +44,59 @@ inline bool visible(lv_obj_t* o) {
 inline int rpmValue(sim::HeadlessRig& r) {
   const char* t = r.app().rpmText();
   return (t && t[0] >= '0' && t[0] <= '9') ? atoi(t) : -1;
+}
+
+}  // namespace uitest
+
+#include <cstring>
+#include <string>
+
+#include "civic/api.h"
+#include "civic/layout.h"
+
+namespace uitest {
+
+// Imagem .bin do LVGL (RGB565 sem compressao) de cor uniforme.
+inline std::string solidBin(int w, int h, uint16_t rgb565) {
+  std::string s(12, '\0');
+  s[0] = 0x19;
+  s[1] = 0x12;
+  s[4] = (char)(w & 255); s[5] = (char)(w >> 8);
+  s[6] = (char)(h & 255); s[7] = (char)(h >> 8);
+  s[8] = (char)((w * 2) & 255); s[9] = (char)((w * 2) >> 8);
+  for (int i = 0; i < w * h; ++i) {
+    s.push_back((char)(rgb565 & 255));
+    s.push_back((char)(rgb565 >> 8));
+  }
+  return s;
+}
+
+inline civic::HttpResponse post(sim::HeadlessRig& r, const std::string& path, const std::string& body = "", const std::string& q = "") {
+  civic::HttpRequest rq;
+  rq.method = "POST";
+  rq.path = path;
+  rq.body = body;
+  rq.query = q;
+  return r.api().handle(rq);
+}
+inline civic::HttpResponse get(sim::HeadlessRig& r, const std::string& path) {
+  civic::HttpRequest rq;
+  rq.method = "GET";
+  rq.path = path;
+  return r.api().handle(rq);
+}
+
+// Envia um arquivo pelo mesmo caminho do editor (pedacos em base64).
+inline int upload(sim::HeadlessRig& r, const std::string& name, const std::string& data) {
+  const size_t chunk = 4096;
+  int status = 0;
+  for (size_t off = 0; off < data.size(); off += chunk) {
+    const size_t n = std::min(chunk, data.size() - off);
+    status = post(r, "/api/file", civic::base64Encode(data.data() + off, n),
+                  "name=" + name + "&offset=" + std::to_string(off) + "&total=" + std::to_string(data.size())).status;
+    if (status != 200) return status;
+  }
+  return status;
 }
 
 }  // namespace uitest

@@ -26,7 +26,7 @@ void HeadlessRig::readCb(lv_indev_t*, lv_indev_data_t* d) {
   d->state = g_rig->pressed_ ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 
-HeadlessRig::HeadlessRig(civic::Scenario s, const std::string& settings_file, uint32_t boot_ms)
+HeadlessRig::HeadlessRig(civic::Scenario s, const std::string& settings_file, uint32_t boot_ms, civic::IFileStore* fs)
     : fb_((size_t)kW * kH, 0) {
   g_rig = this;
   lv_init();
@@ -39,7 +39,8 @@ HeadlessRig::HeadlessRig(civic::Scenario s, const std::string& settings_file, ui
   lv_indev_t* in = lv_indev_create();
   lv_indev_set_type(in, LV_INDEV_TYPE_POINTER);
   lv_indev_set_read_cb(in, readCb);
-  core_.reset(new SimCore(s, settings_file, boot_ms));
+  core_.reset(new SimCore(s, settings_file, fs, boot_ms));
+  core_->bridge.setDirect(true);  // API e UI na mesma thread nos testes
   core_->begin(now_);
   lv_timer_handler();
 }

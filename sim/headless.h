@@ -17,7 +17,7 @@ class HeadlessRig {
   static constexpr int kW = 320, kH = 240;
 
   explicit HeadlessRig(civic::Scenario s = civic::Scenario::Drive, const std::string& settings_file = "",
-                       uint32_t boot_ms = civic::theme::kSplashMs);
+                       uint32_t boot_ms = 0, civic::IFileStore* fs = nullptr);
   ~HeadlessRig();
   HeadlessRig(const HeadlessRig&) = delete;
   HeadlessRig& operator=(const HeadlessRig&) = delete;
@@ -33,6 +33,7 @@ class HeadlessRig {
   uint32_t now() const { return now_; }
   SimCore& core() { return *core_; }
   civic::App& app() { return *core_->app; }
+  civic::ApiService& api() { return *core_->api; }
 
   // Captura do framebuffer em PNG (scale = ampliacao inteira por vizinho mais proximo).
   bool savePng(const std::string& path, int scale = 1) const;

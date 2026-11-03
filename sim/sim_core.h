@@ -5,6 +5,11 @@
 #include <memory>
 #include <string>
 
+#include <functional>
+
+#include "civic/api.h"
+#include "civic/file_store.h"
+#include "civic/layout_store.h"
 #include "civic/obd_session.h"
 #include "civic/settings.h"
 #include "civic/sim_adapter.h"
@@ -27,7 +32,8 @@ class FileSettingsStore : public civic::ISettingsStore {
 class SimCore {
  public:
   // settings_file vazio: configuracoes so em memoria.
-  SimCore(civic::Scenario scenario, const std::string& settings_file, uint32_t boot_ms = civic::theme::kSplashMs);
+  // settings_file vazio: configuracoes em memoria. fs nullptr: arquivos do usuario so em memoria (testes).
+  SimCore(civic::Scenario scenario, const std::string& settings_file, civic::IFileStore* fs = nullptr, uint32_t boot_ms = 0);
 
   // Cria o App (requer LVGL inicializado com display e entrada).
   void begin(uint32_t now_ms);
@@ -45,12 +51,24 @@ class SimCore {
   civic::MemorySettingsStore mem_store;
   std::unique_ptr<FileSettingsStore> file_store;
   civic::SettingsManager settings;
+  std::unique_ptr<civic::MemoryFileStore> own_fs;
+  civic::IFileStore* fs;
+  civic::LayoutStore layouts;
+  civic::LayoutBridge bridge;
+  std::unique_ptr<civic::ApiService> api;
   std::unique_ptr<civic::App> app;
+  // O simulador nao tem Wi-Fi: quem inicia/encerra o servidor HTTP local registra aqui.
+  std::function<bool(civic::CustomizeInfo*)> on_customize_start;
+  std::function<void()> on_customize_stop;
 
  private:
   static uint32_t svcNow(void* u);
   static void svcBacklight(void* u, uint8_t pct);
   static void svcReconnect(void* u);
+  static bool svcCustStart(void* u, civic::CustomizeInfo* i);
+  static void svcCustStop(void* u);
+  static void svcWanted(void* u, uint64_t m);
+  static void svcPaused(void* u, bool p);
 
   uint32_t now_ = 0;
   uint8_t backlight_ = 0;
