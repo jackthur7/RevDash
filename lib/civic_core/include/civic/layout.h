@@ -21,10 +21,16 @@ constexpr int kMaxImagesPerPage = 4;
 constexpr size_t kMaxLayoutJsonBytes = 16384;
 constexpr int kMaxAnimFrames = 24;
 constexpr int kMaxZones = 4;
+constexpr int kMaxSplashWidgets = 12;
+constexpr int kMaxSplashCost = 40;
+constexpr int kMaxRotArea = 9000;    // texto/valores girados usam camada temporaria (4 B/px): limita a area
+constexpr int kMaxSeqFps = 15;
+constexpr int kMaxRotImgArea = 20000;  // imagem/animacao de ARQUIVO girada e lida inteira para a RAM: limita a caixa (px)
+constexpr size_t kMaxRotImgBytes = 65536;
 
 constexpr int32_t kInherit = -1;  // cor herdada do estilo/pagina
 
-enum class WType : uint8_t { Value, Bar, Gauge, Text, Image, Status, Button, RpmAnim };
+enum class WType : uint8_t { Value, Bar, Gauge, Text, Image, Status, Button, RpmAnim, Seq };
 const char* wtypeKey(WType t);
 bool wtypeFromKey(const char* k, WType& out);
 
@@ -68,6 +74,9 @@ struct Widget {
   std::vector<uint16_t> bounds;       // N-1 fronteiras em rpm
   uint16_t hyst = 100;                // histerese em rpm
   uint8_t frames = 0;                 // quantidade de quadros (0 = builtin)
+  std::string anim_name = "anim";    // prefixo dos arquivos <nome>_NN.bin (rpmanim 'files' e seq)
+  uint8_t fps = 10;                   // seq: quadros por segundo
+  int rot = 0;                        // rotacao em graus (0..359), em torno do centro do instrumento
 };
 
 struct Page {
@@ -82,10 +91,11 @@ struct Style {
   uint32_t ok = 0x2ECC71, warn = 0xFFB300, err = 0xFF4538, info = 0x4DAAFF, accent = 0x19D3F5;
 };
 
+// Apresentacao inicial: uma "pagina" estatica montada com imagem, texto e animacao (GIF/video convertidos).
 struct Splash {
   uint32_t ms = 2500;
-  std::string left = "builtin:honda";
-  std::string right = "builtin:gengar";  // vazio = nao usar
+  int32_t bg = kInherit;            // fundo (padrao: fundo do estilo)
+  std::vector<Widget> widgets;      // somente image, text e seq
 };
 
 struct Layout {
@@ -144,6 +154,9 @@ void validateLayout(const Layout& l, const ValidateCtx& ctx, Report& rep);
 // Utilidades compartilhadas com o renderizador.
 bool isSafeFileName(const std::string& name);                 // "img_x.bin": sem barras/pontos duplos
 bool isValidId(const std::string& id);                        // [a-z0-9_-]{1,16}
+bool animNameOk(const std::string& n);                        // [a-z0-9-]{1,12}
+std::string seqFileName(const std::string& name, int i);      // "<nome>_NN.bin"
+void rotatedBounds(const Widget& w, int& x0, int& y0, int& x1, int& y1);
 int widgetCost(const Widget& w);                              // pontos de objetos LVGL
 double contrastRatio(uint32_t a, uint32_t b);                 // WCAG
 uint32_t effectiveBg(const Layout& l, const Page& p, const Widget& w);

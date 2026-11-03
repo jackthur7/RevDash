@@ -180,7 +180,7 @@ TEST_CASE("armazenamento: restaurar padrao nao depende do tema salvo nem de arqu
   fs.write("img_x.bin", makeBin(4, 4).data(), makeBin(4, 4).size());
   Layout l = defaultLayout();
   l.name = "Importado";
-  l.splash.left = "file:img_x.bin";
+  l.splash.widgets[0].src = "file:img_x.bin";
   Report rep;
   REQUIRE(st.save(serializeLayout(l), nullptr, rep));
   CHECK(st.load().name == "Importado");
@@ -422,7 +422,7 @@ TEST_CASE("api: apagar arquivo em uso pelo tema ativo e recusado") {
   const std::string bin = makeBin(30, 20);
   r.fs.write("img_logo.bin", bin.data(), bin.size());
   r.fs.write("img_solta.bin", bin.data(), bin.size());
-  const std::string js = mutateDefault([](Layout& l) { l.splash.left = "file:img_logo.bin"; });
+  const std::string js = mutateDefault([](Layout& l) { l.splash.widgets[0].src = "file:img_logo.bin"; });
   REQUIRE(r.call("POST", "/api/layout/save", js).status == 200);
   CHECK(r.call("POST", "/api/file/delete", "", "name=img_logo.bin").status == 409);
   CHECK(r.fs.fileExists("img_logo.bin"));

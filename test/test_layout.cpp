@@ -224,16 +224,140 @@ TEST_CASE("layout: animacao - fronteiras crescentes, quadros e histerese") {
   CHECK(hasError(check(l, &f), "quantidade de quadros"));
 }
 
-TEST_CASE("layout: apresentacao - duracao, imagens e ausencia de texto") {
+TEST_CASE("layout: apresentacao - duracao, instrumentos, tipos permitidos") {
   Layout l = defaultLayout();
   l.splash.ms = 100;
   CHECK(hasError(check(l), "duração"));
   l = defaultLayout();
-  l.splash.left = "";
-  CHECK(hasError(check(l), "ao menos uma imagem"));
+  l.splash.widgets.clear();
+  CHECK(hasError(check(l), "ao menos um instrumento"));
   l = defaultLayout();
-  l.splash.right = "";  // so uma imagem e permitido
+  l.splash.widgets.pop_back();  // so uma imagem e permitido
   CHECK(check(l).ok());
+  // texto e permitido na apresentacao
+  Widget t;
+  t.type = WType::Text;
+  t.x = 10; t.y = 10; t.w = 200; t.h = 30;
+  t.label = "RevDash";
+  l.splash.widgets.push_back(t);
+  CHECK(check(l).ok());
+  // instrumentos de dados nao
+  Widget v;
+  v.type = WType::Value;
+  v.item = "obd.rpm";
+  l.splash.widgets.push_back(v);
+  CHECK(hasError(check(l), "não é permitido na apresentação"));
+  // limite de imagens
+  l = defaultLayout();
+  Widget im = l.splash.widgets[0];
+  for (int i = 0; i < 4; ++i) l.splash.widgets.push_back(im);
+  CHECK(hasError(check(l), "demais na apresentação"));
+}
+
+TEST_CASE("layout: formato antigo da apresentacao (left/right) e convertido") {
+  const char* js = R"({"v":1,"name":"x","start":"p","splash":{"ms":2000,"left":"builtin:honda","right":""},
+    "pages":[{"id":"p","title":"P","w":[{"t":"text","x":0,"y":0,"w":100,"h":20,"label":"a"}]}]})";
+  Layout l;
+  Report r;
+  REQUIRE(parseLayout(js, l, r));
+  REQUIRE(l.splash.widgets.size() == 1);
+  CHECK(l.splash.widgets[0].type == WType::Image);
+  CHECK(l.splash.widgets[0].src == "builtin:honda");
+  CHECK(check(l).ok());
+}
+
+TEST_CASE("layout: rotacao - limites da tela, area e custo") {
+  Layout l = defaultLayout();
+  Widget t;
+  t.type = WType::Text;
+  t.x = 100; t.y = 100; t.w = 80; t.h = 20;
+  t.label = "girado";
+  t.rot = 90;
+  int x0, y0, x1, y1;
+  rotatedBounds(t, x0, y0, x1, y1);
+  CHECK(x1 - x0 == 20);  // vira 20 x 80 em torno do centro
+  CHECK(y1 - y0 == 80);
+  l.pages[0].widgets.clear();
+  l.pages[0].widgets.push_back(t);
+  CHECK(check(l).ok());
+  // sai da tela depois de girar
+  l.pages[0].widgets[0].x = 0; l.pages[0].widgets[0].y = 0; l.pages[0].widgets[0].w = 200; l.pages[0].widgets[0].h = 20;
+  l.pages[0].widgets[0].rot = 90;
+  CHECK(hasError(check(l), "sai da tela"));
+  // area maxima para texto girado
+  l.pages[0].widgets[0].x = 0; l.pages[0].widgets[0].y = 40; l.pages[0].widgets[0].w = 120; l.pages[0].widgets[0].h = 100;
+  l.pages[0].widgets[0].rot = 10;
+  CHECK(hasError(check(l), "grande demais"));
+  // imagens giram sem esse limite
+  Widget im;
+  im.type = WType::Image;
+  im.src = "builtin:honda";
+  im.x = 80; im.y = 40; im.w = 160; im.h = 160;
+  im.rot = 45;
+  l.pages[0].widgets = {im};
+  const Report rr = check(l);
+  CHECK_FALSE(hasError(rr, "grande demais"));
+  // imagem de arquivo girada precisa caber no buffer da placa; a embutida nao tem esse limite
+  Widget big = im;
+  big.src = "file:img_x.bin";
+  big.x = 60; big.y = 20; big.w = 200; big.h = 200;
+  big.rot = 10;
+  l.pages[0].widgets = {big};
+  Files ff;
+  ff.names = {"img_x.bin"};
+  CHECK(hasError(check(l, &ff), "grande demais"));
+  big.rot = 0;
+  l.pages[0].widgets = {big};
+  CHECK(check(l, &ff).ok());
+  // custo extra para nao-imagem girado
+  Widget a = t; a.rot = 0;
+  CHECK(widgetCost(t) > widgetCost(a));
+  // ida e volta no JSON
+  Layout l2 = defaultLayout();
+  l2.pages[0].widgets[0].rot = 270;
+  Layout l3;
+  Report r3;
+  REQUIRE(parseLayout(serializeLayout(l2), l3, r3));
+  CHECK(l3.pages[0].widgets[0].rot == 270);
+  // fora da faixa
+  Layout l4 = defaultLayout();
+  l4.pages[0].widgets[0].rot = 400;
+  CHECK(hasError(check(l4), "rotação"));
+}
+
+TEST_CASE("layout: animacao em sequencia (GIF/video) - quadros, fps e arquivos") {
+  Layout l = defaultLayout();
+  Widget s;
+  s.type = WType::Seq;
+  s.x = 100; s.y = 40; s.w = 96; s.h = 136;
+  s.anim_name = "gato";
+  s.frames = 16;
+  s.fps = 10;
+  l.splash.widgets = {s};
+  Files f;
+  for (int i = 0; i < 16; ++i) f.names.insert(seqFileName("gato", i));
+  CHECK(check(l, &f).ok());
+  CHECK(seqFileName("gato", 3) == "gato_03.bin");
+  f.names.erase("gato_07.bin");
+  CHECK(hasError(check(l, &f), "quadro ausente"));
+  f.names.insert("gato_07.bin");
+  l.splash.widgets[0].fps = 30;
+  CHECK(hasError(check(l, &f), "quadros por segundo"));
+  l.splash.widgets[0].fps = 10;
+  l.splash.widgets[0].frames = 40;
+  CHECK(hasError(check(l, &f), "quantidade de quadros"));
+  l.splash.widgets[0].frames = 16;
+  l.splash.widgets[0].anim_name = "Gato!";
+  CHECK(hasError(check(l, &f), "nome da animação"));
+  // JSON
+  l.splash.widgets[0].anim_name = "gato";
+  Layout l2;
+  Report r;
+  REQUIRE(parseLayout(serializeLayout(l), l2, r));
+  CHECK(l2.splash.widgets[0].type == WType::Seq);
+  CHECK(l2.splash.widgets[0].anim_name == "gato");
+  CHECK(l2.splash.widgets[0].frames == 16);
+  CHECK(l2.splash.widgets[0].fps == 10);
 }
 
 TEST_CASE("catalogo: chaves estaveis, unicas e coerentes") {

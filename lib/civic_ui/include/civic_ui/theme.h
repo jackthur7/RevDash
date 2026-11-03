@@ -18,11 +18,8 @@ constexpr uint32_t kErr = 0xFF4538;      // erro / shift light
 constexpr uint32_t kInfo = 0x4DAAFF;     // conectando
 constexpr uint32_t kAccent = 0x19D3F5;   // barra de RPM
 
-// ---- apresentacao inicial (somente as duas imagens, sem texto) ----------------------------------
+// A apresentacao inicial (imagens, textos e animacoes) faz parte do tema/layout: ver defaultLayout() e o editor.
 constexpr uint32_t kSplashMs = 2500;     // duracao padrao; um toque encerra antes
-constexpr int kSplashLeftX = -80;        // deslocamento horizontal (px) do 1o logo a partir do centro
-constexpr int kSplashRightX = 80;        // idem para a 2a imagem
-constexpr int kSplashY = 0;
 
 }  // namespace theme
 }  // namespace civic

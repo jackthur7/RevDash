@@ -140,6 +140,11 @@ HttpResponse ApiService::info() {
   lim["zones"] = kMaxZones;
   lim["mediaBytes"] = (uint32_t)kMaxMediaFileBytes;
   lim["profiles"] = kMaxProfiles;
+  lim["splashWidgets"] = kMaxSplashWidgets;
+  lim["splashCost"] = kMaxSplashCost;
+  lim["rotArea"] = kMaxRotArea;
+  lim["rotImgArea"] = kMaxRotImgArea;
+  lim["seqFps"] = kMaxSeqFps;
   JsonObject scr = doc["screen"].to<JsonObject>();
   scr["w"] = kScreenW;
   scr["h"] = kScreenH;

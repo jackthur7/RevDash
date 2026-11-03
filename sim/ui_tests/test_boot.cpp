@@ -13,9 +13,12 @@ TEST_CASE("boot: mostra SOMENTE as duas imagens - sem texto, indicador ou barra"
   REQUIRE(rig.app().view() == View::Boot);
   lv_obj_t* scr = lv_screen_active();
   CHECK(countLabels(scr) == 0);                      // nenhum texto
-  CHECK(lv_obj_get_child_count(scr) == 2);           // apenas Honda e Gengar
-  for (uint32_t i = 0; i < lv_obj_get_child_count(scr); ++i)
-    CHECK(lv_obj_check_type(lv_obj_get_child(scr, (int32_t)i), &lv_image_class));
+  CHECK(lv_obj_get_child_count(scr) == 2);           // apenas Honda e Gengar (cada imagem dentro de sua caixa)
+  for (uint32_t i = 0; i < lv_obj_get_child_count(scr); ++i) {
+    lv_obj_t* box = lv_obj_get_child(scr, (int32_t)i);
+    REQUIRE(lv_obj_get_child_count(box) == 1);
+    CHECK(lv_obj_check_type(lv_obj_get_child(box, 0), &lv_image_class));
+  }
   // nada na camada superior (aviso de troca, etc.) aparece durante a apresentacao
   lv_obj_t* top = lv_layer_top();
   for (uint32_t i = 0; i < lv_obj_get_child_count(top); ++i) CHECK_FALSE(visible(lv_obj_get_child(top, (int32_t)i)));

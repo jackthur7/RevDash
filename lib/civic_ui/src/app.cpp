@@ -172,23 +172,19 @@ void App::onTimer(lv_timer_t* t) { static_cast<App*>(lv_timer_get_user_data(t))-
 
 // ------------------------------------------------------------------------------- apresentacao
 void App::buildBoot() {
-  lv_obj_t* s = newScreen();
-  lv_obj_add_flag(s, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(s, onBootPressed, LV_EVENT_PRESSED, this);
-  const Splash& sp = layout_->splash;
-  const bool two = !sp.right.empty();
-  auto put = [&](const std::string& src, int dx) {
-    lv_obj_t* img = lv_image_create(s);
-    lv_obj_remove_flag(img, LV_OBJ_FLAG_CLICKABLE);
-    if (src == "builtin:honda") lv_image_set_src(img, &img_boot_honda);
-    else if (src == "builtin:gengar") lv_image_set_src(img, &img_boot_gengar);
-    else if (src.rfind("file:", 0) == 0) lv_image_set_src(img, ("R:/" + src.substr(5)).c_str());
-    lv_obj_align(img, LV_ALIGN_CENTER, dx, theme::kSplashY);
-  };
-  put(sp.left, two ? theme::kSplashLeftX : 0);
-  if (two) put(sp.right, theme::kSplashRightX);
-  scr_ = nullptr;
-  swapScreen(s);
+  // A apresentacao e uma pagina como as outras (imagens, textos e animacoes do tema), so que um toque a encerra.
+  Page sp;
+  sp.id = "splash";
+  sp.bg = layout_->splash.bg;
+  sp.widgets = layout_->splash.widgets;
+  std::unique_ptr<PageRt> rt = buildLayoutPage(*this, *layout_, sp);
+  lv_obj_add_flag(rt->scr, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(rt->scr, onBootPressed, LV_EVENT_PRESSED, this);
+  rt_ = std::move(rt);
+  lv_obj_t* old = scr_;
+  scr_ = rt_->scr;
+  lv_screen_load(scr_);
+  if (old && old != scr_) lv_obj_delete(old);
 }
 
 void App::onBootPressed(lv_event_t* e) {
@@ -400,6 +396,7 @@ void App::update() {
 
   updateOverlay();
   switch (page_) {
+    case View::Boot:
     case View::Layout:
       if (rt_) {
         UiCtx c;

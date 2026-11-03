@@ -16,7 +16,7 @@ namespace {
 struct TypeName { WType t; const char* k; };
 const TypeName kTypes[] = {{WType::Value, "value"}, {WType::Bar, "bar"},       {WType::Gauge, "gauge"},
                            {WType::Text, "text"},   {WType::Image, "image"},   {WType::Status, "status"},
-                           {WType::Button, "button"}, {WType::RpmAnim, "rpmanim"}};
+                           {WType::Button, "button"}, {WType::RpmAnim, "rpmanim"}, {WType::Seq, "seq"}};
 }  // namespace
 
 const char* wtypeKey(WType t) {
@@ -64,6 +64,28 @@ bool isValidId(const std::string& id) {
 }
 
 // Arquivos do usuario: somente na raiz, nome simples, extensao .bin (sem caminhos, "..", barras).
+bool animNameOk(const std::string& n) {
+  if (n.empty() || n.size() > 12) return false;
+  for (char c : n)
+    if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) return false;
+  return true;
+}
+std::string seqFileName(const std::string& name, int i) {
+  char b[8];
+  snprintf(b, sizeof b, "_%02d.bin", i);
+  return name + b;
+}
+void rotatedBounds(const Widget& w, int& x0, int& y0, int& x1, int& y1) {
+  const double a = (double)(w.rot % 360) * 3.14159265358979 / 180.0;
+  const double c = std::fabs(std::cos(a)), s = std::fabs(std::sin(a));
+  const double bw = w.w * c + w.h * s, bh = w.w * s + w.h * c;
+  const double cx = w.x + w.w / 2.0, cy = w.y + w.h / 2.0;
+  x0 = (int)std::floor(cx - bw / 2.0 + 0.001);
+  y0 = (int)std::floor(cy - bh / 2.0 + 0.001);
+  x1 = (int)std::ceil(cx + bw / 2.0 - 0.001);
+  y1 = (int)std::ceil(cy + bh / 2.0 - 0.001);
+}
+
 bool isSafeFileName(const std::string& name) {
   if (name.size() < 5 || name.size() > 24) return false;
   if (name.compare(name.size() - 4, 4, ".bin") != 0) return false;
@@ -93,17 +115,21 @@ uint32_t effectiveBg(const Layout& l, const Page& p, const Widget& w) {
 uint32_t effectiveText(const Layout& l, const Widget& w) { return w.color != kInherit ? (uint32_t)w.color : l.style.text; }
 
 int widgetCost(const Widget& w) {
+  int base = 3;
   switch (w.type) {
-    case WType::Value: return 3 + (w.bg != kInherit ? 1 : 0) + (w.show_state ? 1 : 0);
-    case WType::Bar: return 2 + (w.marker_shift ? 1 : 0);
-    case WType::Gauge: return 4;
-    case WType::Text: return 1;
-    case WType::Image: return 2;
-    case WType::Status: return 3;
-    case WType::Button: return 3;
-    case WType::RpmAnim: return 4 + (w.show_state ? 1 : 0);
+    case WType::Value: base = 3 + (w.bg != kInherit ? 1 : 0) + (w.show_state ? 1 : 0); break;
+    case WType::Bar: base = 2 + (w.marker_shift ? 1 : 0); break;
+    case WType::Gauge: base = 4; break;
+    case WType::Text: base = 1; break;
+    case WType::Image: base = 2; break;
+    case WType::Status: base = 3; break;
+    case WType::Button: base = 3; break;
+    case WType::RpmAnim: base = 4 + (w.show_state ? 1 : 0); break;
+    case WType::Seq: base = 3; break;
   }
-  return 3;
+  // girar imagens/animacoes e barato (transformacao da imagem); girar o resto usa uma camada temporaria
+  if (w.rot != 0 && w.type != WType::Image && w.type != WType::RpmAnim && w.type != WType::Seq) base += 4;
+  return base;
 }
 
 const Page* Layout::findPage(const std::string& id) const {
@@ -207,6 +233,12 @@ Layout defaultLayout() {
   an.widgets.push_back(button(4, 198, 100, 40, "Voltar", "home"));
   l.pages.push_back(an);
   l.start = "painel";
+  // apresentacao: Honda (placeholder) e Gengar (placeholder), somente imagens, centralizadas em +-80 px do meio
+  Widget a = mk(WType::Image, 5, 45, 150, 150);
+  a.src = "builtin:honda";
+  Widget b = mk(WType::Image, 165, 45, 150, 150);
+  b.src = "builtin:gengar";
+  l.splash.widgets = {a, b};
   return l;
 }
 
@@ -324,6 +356,7 @@ void readWidget(JsonObjectConst o, const std::string& path, Widget& w, Report& r
   r.boolean(o, "srcl", w.show_src);
   r.str(o, "src", w.src, 40);
   r.str(o, "action", w.action, 24);
+  if (r.num(o, "rot", d, -3600, 3600)) w.rot = (((int)d % 360) + 360) % 360;
   JsonVariantConst z = o["zones"];
   if (!z.isNull()) {
     if (!z.is<JsonArrayConst>()) {
@@ -349,6 +382,8 @@ void readWidget(JsonObjectConst o, const std::string& path, Widget& w, Report& r
       JsonObjectConst ao = an.as<JsonObjectConst>();
       Reader ar(rep, path + ".anim");
       ar.str(ao, "src", w.anim_src, 8);
+      ar.str(ao, "name", w.anim_name, 16);
+      if (ar.num(ao, "fps", d, 0, 60)) w.fps = (uint8_t)d;
       if (ar.num(ao, "hyst", d, 0, 2000)) w.hyst = (uint16_t)d;
       if (ar.num(ao, "n", d, 0, 64)) w.frames = (uint8_t)d;
       JsonVariantConst b = ao["bounds"];
@@ -428,9 +463,45 @@ bool parseLayout(const std::string& json, Layout& out, Report& rep) {
       JsonObjectConst so = sp.as<JsonObjectConst>();
       Reader sr(rep, "splash");
       if (sr.num(so, "ms", d, 0, 60000)) l.splash.ms = (uint32_t)d;
-      sr.str(so, "left", l.splash.left, 40);
-      sr.str(so, "right", l.splash.right, 40);
+      sr.color(so, "bg", l.splash.bg);
+      JsonVariantConst sw = so["w"];
+      if (!sw.isNull()) {
+        if (!sw.is<JsonArrayConst>()) {
+          rep.error("splash.w", "deve ser lista de instrumentos");
+        } else {
+          int wi = 0;
+          for (JsonObjectConst wo : sw.as<JsonArrayConst>()) {
+            if (wi >= 100) {
+              rep.error("splash.w", "instrumentos demais");
+              break;
+            }
+            Widget w;
+            readWidget(wo, "splash.w[" + std::to_string(wi) + "]", w, rep);
+            l.splash.widgets.push_back(std::move(w));
+            ++wi;
+          }
+        }
+      } else {
+        // formato antigo (v0.2): duas imagens left/right -> convertidas em instrumentos de imagem
+        std::string left = "builtin:honda", right = "builtin:gengar";
+        sr.str(so, "left", left, 40);
+        sr.str(so, "right", right, 40);
+        const bool two = !right.empty();
+        Widget a;
+        a.type = WType::Image;
+        a.src = left;
+        a.w = 150; a.h = 150; a.y = 45; a.x = two ? 5 : 85;
+        l.splash.widgets.push_back(a);
+        if (two) {
+          Widget b = a;
+          b.src = right;
+          b.x = 165;
+          l.splash.widgets.push_back(b);
+        }
+      }
     }
+  } else {
+    l.splash.widgets = defaultLayout().splash.widgets;
   }
   JsonVariantConst pg = root["pages"];
   if (pg.isNull() || !pg.is<JsonArrayConst>()) {
@@ -498,60 +569,68 @@ std::string serializeLayout(const Layout& l) {
   st["accent"] = colorToHex(l.style.accent);
   JsonObject sp = doc["splash"].to<JsonObject>();
   sp["ms"] = l.splash.ms;
-  sp["left"] = l.splash.left;
-  sp["right"] = l.splash.right;
-  JsonArray pages = doc["pages"].to<JsonArray>();
+  putColor(sp, "bg", l.splash.bg);
   const Widget def;
+  auto putWidget = [&](JsonArray ws, const Widget& w) {
+    JsonObject o = ws.add<JsonObject>();
+    o["t"] = wtypeKey(w.type);
+    o["x"] = w.x; o["y"] = w.y; o["w"] = w.w; o["h"] = w.h;
+    if (!w.item.empty()) o["item"] = w.item;
+    if (!w.label.empty()) o["label"] = w.label;
+    if (!w.unit.empty()) o["unit"] = w.unit;
+    if (w.unit_none) o["nounit"] = true;
+    if (w.decimals != def.decimals) o["dec"] = w.decimals;
+    if (w.scale != def.scale) o["scale"] = w.scale;
+    if (w.offset != def.offset) o["off"] = w.offset;
+    if (w.size != def.size) o["size"] = w.size;
+    if (w.align != def.align) o["align"] = w.align;
+    if (w.rot != 0) o["rot"] = w.rot;
+    putColor(o, "color", w.color);
+    putColor(o, "bg", w.bg);
+    putColor(o, "accent", w.accent);
+    if (w.type == WType::Bar || w.type == WType::Gauge) {
+      o["min"] = w.min;
+      o["max"] = w.max;
+    }
+    if (w.vertical) o["vert"] = true;
+    if (w.marker_shift) o["marker"] = true;
+    if (w.shift_colors) o["shiftc"] = true;
+    if (w.show_state) o["state"] = true;
+    if (w.show_src) o["srcl"] = true;
+    if (!w.zones.empty()) {
+      JsonArray za = o["zones"].to<JsonArray>();
+      for (const Zone& z : w.zones) {
+        JsonObject zo = za.add<JsonObject>();
+        zo["to"] = z.upto;
+        putColor(zo, "color", z.color);
+      }
+    }
+    if (!w.src.empty()) o["src"] = w.src;
+    if (!w.action.empty()) o["action"] = w.action;
+    if (w.type == WType::RpmAnim || w.type == WType::Seq) {
+      JsonObject ao = o["anim"].to<JsonObject>();
+      if (w.type == WType::RpmAnim) {
+        ao["src"] = w.anim_src;
+        ao["hyst"] = w.hyst;
+        JsonArray ba = ao["bounds"].to<JsonArray>();
+        for (uint16_t b : w.bounds) ba.add(b);
+      } else {
+        ao["fps"] = w.fps;
+      }
+      if (w.frames) ao["n"] = w.frames;
+      if (w.anim_name != "anim" || w.type == WType::Seq) ao["name"] = w.anim_name;
+    }
+  };
+  JsonArray sw = sp["w"].to<JsonArray>();
+  for (const Widget& w : l.splash.widgets) putWidget(sw, w);
+  JsonArray pages = doc["pages"].to<JsonArray>();
   for (const Page& p : l.pages) {
     JsonObject po = pages.add<JsonObject>();
     po["id"] = p.id;
     po["title"] = p.title;
     putColor(po, "bg", p.bg);
     JsonArray ws = po["w"].to<JsonArray>();
-    for (const Widget& w : p.widgets) {
-      JsonObject o = ws.add<JsonObject>();
-      o["t"] = wtypeKey(w.type);
-      o["x"] = w.x; o["y"] = w.y; o["w"] = w.w; o["h"] = w.h;
-      if (!w.item.empty()) o["item"] = w.item;
-      if (!w.label.empty()) o["label"] = w.label;
-      if (!w.unit.empty()) o["unit"] = w.unit;
-      if (w.unit_none) o["nounit"] = true;
-      if (w.decimals != def.decimals) o["dec"] = w.decimals;
-      if (w.scale != def.scale) o["scale"] = w.scale;
-      if (w.offset != def.offset) o["off"] = w.offset;
-      if (w.size != def.size) o["size"] = w.size;
-      if (w.align != def.align) o["align"] = w.align;
-      putColor(o, "color", w.color);
-      putColor(o, "bg", w.bg);
-      putColor(o, "accent", w.accent);
-      if (w.type == WType::Bar || w.type == WType::Gauge) {
-        o["min"] = w.min;
-        o["max"] = w.max;
-      }
-      if (w.vertical) o["vert"] = true;
-      if (w.marker_shift) o["marker"] = true;
-      if (w.shift_colors) o["shiftc"] = true;
-      if (w.show_state) o["state"] = true;
-      if (w.show_src) o["srcl"] = true;
-      if (!w.zones.empty()) {
-        JsonArray za = o["zones"].to<JsonArray>();
-        for (const Zone& z : w.zones) {
-          JsonObject zo = za.add<JsonObject>();
-          zo["to"] = z.upto;
-          putColor(zo, "color", z.color);
-        }
-      }
-      if (!w.src.empty()) o["src"] = w.src;
-      if (!w.action.empty()) o["action"] = w.action;
-      if (w.type == WType::RpmAnim) {
-        JsonObject ao = o["anim"].to<JsonObject>();
-        ao["src"] = w.anim_src;
-        ao["hyst"] = w.hyst;
-        if (w.frames) ao["n"] = w.frames;
-        JsonArray ba = ao["bounds"].to<JsonArray>();
-        for (uint16_t b : w.bounds) ba.add(b);
-      }
-    }
+    for (const Widget& w : p.widgets) putWidget(ws, w);
   }
   std::string out;
   serializeJson(doc, out);
@@ -605,6 +684,135 @@ void checkContrast(const Layout& l, const Page& p, const Widget& w, uint32_t fg,
 
 }  // namespace
 
+namespace {
+
+struct Counts { int cost = 0, images = 0, anims = 0; };
+
+// Validacao de um instrumento (paginas e apresentacao). 'splash' restringe os tipos permitidos.
+void validateWidget(const Layout& l, const Page& p, const Widget& w, const std::string& wp, bool splash, const ValidateCtx& ctx, Report& rep,
+                    Counts& c) {
+  std::string why;
+  c.cost += widgetCost(w);
+  if (w.type == WType::Image || w.type == WType::Seq) ++c.images;
+  if (w.type == WType::RpmAnim) ++c.anims;
+
+  if (splash && w.type != WType::Image && w.type != WType::Text && w.type != WType::Seq)
+    rep.error(wp + ".t", std::string("este tipo de instrumento não é permitido na apresentação (somente imagem, texto e animação): ") + wtypeKey(w.type));
+
+  if (w.w < 16 || w.h < 8) rep.error(wp, "instrumento pequeno demais (mínimo 16×8 pixels)");
+  if (w.rot < 0 || w.rot > 359) rep.error(wp + ".rot", "rotação deve ficar entre 0 e 359 graus");
+  int x0 = w.x, y0 = w.y, x1 = w.x + w.w, y1 = w.y + w.h;
+  if (w.rot != 0) rotatedBounds(w, x0, y0, x1, y1);
+  if (x0 < 0 || y0 < 0 || x1 > kScreenW || y1 > kScreenH) {
+    if (w.rot != 0)
+      rep.error(wp, "instrumento girado " + std::to_string(w.rot) + "° sai da tela de 320×240 (área ocupada: x " + std::to_string(x0) + " a " +
+                        std::to_string(x1) + ", y " + std::to_string(y0) + " a " + std::to_string(y1) + ")");
+    else
+      rep.error(wp, "instrumento fora da tela de 320×240 (x=" + std::to_string(w.x) + ", y=" + std::to_string(w.y) + ", largura=" +
+                        std::to_string(w.w) + ", altura=" + std::to_string(w.h) + ")");
+  }
+  if (w.rot != 0 && w.type != WType::Image && w.type != WType::RpmAnim && w.type != WType::Seq && w.w * w.h > kMaxRotArea)
+    rep.error(wp + ".rot", "instrumento girado grande demais para a memória da placa (área " + std::to_string(w.w * w.h) + " px; máximo " +
+                               std::to_string(kMaxRotArea) + "): reduza o tamanho ou gire apenas imagens/animações");
+  if (w.rot != 0 && w.w * w.h > kMaxRotImgArea &&
+      ((w.type == WType::Image && w.src.rfind("file:", 0) == 0) || w.type == WType::Seq || (w.type == WType::RpmAnim && w.anim_src == "files")))
+    rep.error(wp + ".rot", "imagem/animação girada grande demais para a memória da placa (caixa " + std::to_string(w.w * w.h) + " px; máximo " +
+                               std::to_string(kMaxRotImgArea) + "): reduza a caixa ou use rotação 0");
+  if (w.size >= kFontSizes) rep.error(wp + ".size", "tamanho de texto desconhecido");
+
+  const bool needs_item = w.type == WType::Value || w.type == WType::Bar || w.type == WType::Gauge;
+  if (needs_item || (w.type == WType::Status && !w.item.empty())) {
+    const int idx = paramIndexByKey(w.item.c_str());
+    if (w.item.empty()) rep.error(wp + ".item", "escolha a informação a exibir");
+    else if (idx < 0) rep.error(wp + ".item", "informação desconhecida '" + w.item + "' (tema de uma versão mais nova do RevDash?)");
+  }
+  if (w.decimals > 4) rep.error(wp + ".dec", "casas decimais devem ser de 0 a 4");
+  if (w.zones.size() > (size_t)kMaxZones) rep.error(wp + ".zones", "faixas demais (máximo " + std::to_string(kMaxZones) + ")");
+  for (size_t zi = 1; zi < w.zones.size(); ++zi)
+    if (w.zones[zi].upto <= w.zones[zi - 1].upto) rep.error(wp + ".zones", "as faixas devem ter limites crescentes");
+  if ((w.type == WType::Bar || w.type == WType::Gauge) && !(w.max > w.min)) rep.error(wp + ".max", "o máximo da escala deve ser maior que o mínimo");
+  if (fontIsDigitsOnly(w.size) && w.type != WType::Value && w.type != WType::RpmAnim)
+    rep.error(wp + ".size", "as fontes de 36 e 72 px só têm dígitos: use-as apenas em valores numéricos");
+
+  switch (w.type) {
+    case WType::Text:
+      if (w.label.empty()) rep.error(wp + ".label", "o texto estático não pode ficar vazio");
+      break;
+    case WType::Image:
+      if (!validImageSrc(w.src, ctx, why)) rep.error(wp + ".src", why);
+      break;
+    case WType::Button:
+      if (w.label.empty()) rep.error(wp + ".label", "o botão precisa de um rótulo");
+      if (!validAction(w.action, l))
+        rep.error(wp + ".action", "ação inválida '" + w.action + "' (use page:<id existente>, home, diag, settings, brightness ou reconnect)");
+      break;
+    case WType::Seq: {
+      if (!animNameOk(w.anim_name)) rep.error(wp + ".anim.name", "nome da animação inválido (use a-z, 0-9 e -, até 12 caracteres)");
+      if (w.frames < 2 || w.frames > kMaxAnimFrames)
+        rep.error(wp + ".anim.n", "quantidade de quadros deve ficar entre 2 e " + std::to_string(kMaxAnimFrames));
+      if (w.fps < 1 || w.fps > kMaxSeqFps) rep.error(wp + ".anim.fps", "quadros por segundo devem ficar entre 1 e " + std::to_string(kMaxSeqFps));
+      if (ctx.files && animNameOk(w.anim_name) && w.frames >= 2 && w.frames <= kMaxAnimFrames) {
+        for (int f = 0; f < w.frames; ++f) {
+          const std::string nm = seqFileName(w.anim_name, f);
+          if (!ctx.files->fileExists(nm)) {
+            rep.error(wp + ".anim", "quadro ausente: " + nm + " (envie a animação completa)");
+            break;
+          }
+        }
+      }
+      break;
+    }
+    case WType::RpmAnim: {
+      if (w.anim_src != "builtin" && w.anim_src != "files") {
+        rep.error(wp + ".anim.src", "origem da animação deve ser builtin ou files");
+        break;
+      }
+      if (w.hyst > 500) rep.error(wp + ".anim.hyst", "histerese deve ficar entre 0 e 500 rpm");
+      if (w.anim_src == "builtin") {
+        if (ctx.builtin_frames && w.bounds.size() + 1 != (size_t)ctx.builtin_frames)
+          rep.error(wp + ".anim.bounds", "a animação embutida tem " + std::to_string(ctx.builtin_frames) + " quadros: informe " +
+                                             std::to_string(ctx.builtin_frames - 1) + " fronteiras");
+      } else {
+        if (!animNameOk(w.anim_name)) rep.error(wp + ".anim.name", "nome da animação inválido (use a-z, 0-9 e -, até 12 caracteres)");
+        if (w.frames < 2 || w.frames > kMaxAnimFrames)
+          rep.error(wp + ".anim.n", "quantidade de quadros deve ficar entre 2 e " + std::to_string(kMaxAnimFrames));
+        else if (w.bounds.size() + 1 != w.frames)
+          rep.error(wp + ".anim.bounds", "são necessárias " + std::to_string(w.frames - 1) + " fronteiras para " + std::to_string(w.frames) + " quadros");
+        if (ctx.files && animNameOk(w.anim_name) && w.frames >= 2 && w.frames <= kMaxAnimFrames) {
+          for (int f = 0; f < w.frames; ++f) {
+            const std::string nm = seqFileName(w.anim_name, f);
+            if (!ctx.files->fileExists(nm)) {
+              rep.error(wp + ".anim", "quadro ausente: " + nm + " (envie a sequência completa)");
+              break;
+            }
+          }
+        }
+      }
+      for (size_t bi = 1; bi < w.bounds.size(); ++bi) {
+        if (w.bounds[bi] <= w.bounds[bi - 1]) {
+          rep.error(wp + ".anim.bounds", "as fronteiras devem ser crescentes");
+          break;
+        }
+        if ((int)w.bounds[bi] - (int)w.bounds[bi - 1] <= 2 * (int)w.hyst) {
+          rep.error(wp + ".anim.bounds", "fronteiras muito próximas para a histerese escolhida");
+          break;
+        }
+      }
+      break;
+    }
+    default: break;
+  }
+
+  // legibilidade: texto sobre o fundo efetivo
+  const uint32_t bg = effectiveBg(l, p, w);
+  if (w.type == WType::Value || w.type == WType::Text) checkContrast(l, p, w, effectiveText(l, w), bg, wp + ".color", "texto", rep);
+  if (w.type == WType::Value && !w.label.empty()) checkContrast(l, p, w, l.style.dim, bg, wp + ".label", "rótulo", rep);
+  if (w.type == WType::Button)
+    checkContrast(l, p, w, effectiveText(l, w), w.bg != kInherit ? (uint32_t)w.bg : l.style.panel_hi, wp + ".color", "texto do botão", rep);
+}
+
+}  // namespace
+
 void validateLayout(const Layout& l, const ValidateCtx& ctx, Report& rep) {
   if (l.version < 1) rep.error("v", "versão do formato inválida");
   if (l.version > kLayoutVersion)
@@ -616,12 +824,22 @@ void validateLayout(const Layout& l, const ValidateCtx& ctx, Report& rep) {
   checkContrast(l, Page(), Widget(), l.style.text, l.style.bg, "style.text", "texto do estilo", rep);
   checkContrast(l, Page(), Widget(), l.style.dim, l.style.bg, "style.dim", "texto secundário do estilo", rep);
 
-  // splash
+  // apresentacao: uma pagina estatica (imagem, texto, animacao)
   if (l.splash.ms < 500 || l.splash.ms > 10000) rep.error("splash.ms", "duração da apresentação deve ficar entre 500 e 10000 ms");
-  std::string why;
-  if (l.splash.left.empty()) rep.error("splash.left", "a apresentação precisa de ao menos uma imagem");
-  else if (!validImageSrc(l.splash.left, ctx, why)) rep.error("splash.left", why);
-  if (!l.splash.right.empty() && !validImageSrc(l.splash.right, ctx, why)) rep.error("splash.right", why);
+  if (l.splash.widgets.empty()) rep.error("splash.w", "a apresentação precisa de ao menos um instrumento (imagem, texto ou animação)");
+  if ((int)l.splash.widgets.size() > kMaxSplashWidgets)
+    rep.error("splash.w", "instrumentos demais na apresentação (máximo " + std::to_string(kMaxSplashWidgets) + ")");
+  {
+    Page sp;
+    sp.id = "splash";
+    sp.bg = l.splash.bg;
+    Counts c;
+    for (size_t i = 0; i < l.splash.widgets.size(); ++i)
+      validateWidget(l, sp, l.splash.widgets[i], "splash.w[" + std::to_string(i) + "]", true, ctx, rep, c);
+    if (c.cost > kMaxSplashCost)
+      rep.error("splash.w", "apresentação complexa demais (custo " + std::to_string(c.cost) + " de " + std::to_string(kMaxSplashCost) + ")");
+    if (c.images > kMaxImagesPerPage) rep.error("splash.w", "imagens/animações demais na apresentação (máximo " + std::to_string(kMaxImagesPerPage) + ")");
+  }
 
   // paginas
   if (l.pages.empty()) rep.error("pages", "o tema precisa de ao menos uma página");
@@ -639,104 +857,15 @@ void validateLayout(const Layout& l, const ValidateCtx& ctx, Report& rep) {
       rep.error(pp, "instrumentos demais nesta página (" + std::to_string(p.widgets.size()) + "); a placa comporta até " +
                         std::to_string(kMaxWidgetsPerPage) + " por página");
     total += (int)p.widgets.size();
-    int cost = 0, images = 0, anims = 0;
-    for (size_t wi = 0; wi < p.widgets.size(); ++wi) {
-      const Widget& w = p.widgets[wi];
-      const std::string wp = pp + ".widgets[" + std::to_string(wi) + "]";
-      cost += widgetCost(w);
-      if (w.type == WType::Image) ++images;
-      if (w.type == WType::RpmAnim) ++anims;
-
-      if (w.w < 16 || w.h < 8) rep.error(wp, "instrumento pequeno demais (mínimo 16×8 pixels)");
-      if (w.x < 0 || w.y < 0 || w.x + w.w > kScreenW || w.y + w.h > kScreenH)
-        rep.error(wp, "instrumento fora da tela de 320×240 (x=" + std::to_string(w.x) + ", y=" + std::to_string(w.y) +
-                          ", largura=" + std::to_string(w.w) + ", altura=" + std::to_string(w.h) + ")");
-      if (w.size >= kFontSizes) rep.error(wp + ".size", "tamanho de texto desconhecido");
-
-      const bool needs_item = w.type == WType::Value || w.type == WType::Bar || w.type == WType::Gauge;
-      if (needs_item || (w.type == WType::Status && !w.item.empty())) {
-        const int idx = paramIndexByKey(w.item.c_str());
-        if (w.item.empty()) rep.error(wp + ".item", "escolha a informação a exibir");
-        else if (idx < 0)
-          rep.error(wp + ".item", "informação desconhecida '" + w.item + "' (tema de uma versão mais nova do RevDash?)");
-      }
-      if (w.decimals > 4) rep.error(wp + ".dec", "casas decimais devem ser de 0 a 4");
-      if (w.zones.size() > (size_t)kMaxZones)
-        rep.error(wp + ".zones", "faixas demais (máximo " + std::to_string(kMaxZones) + ")");
-      for (size_t zi = 1; zi < w.zones.size(); ++zi)
-        if (w.zones[zi].upto <= w.zones[zi - 1].upto) rep.error(wp + ".zones", "as faixas devem ter limites crescentes");
-      if ((w.type == WType::Bar || w.type == WType::Gauge) && !(w.max > w.min))
-        rep.error(wp + ".max", "o máximo da escala deve ser maior que o mínimo");
-
-      if (fontIsDigitsOnly(w.size) && w.type != WType::Value && w.type != WType::RpmAnim)
-        rep.error(wp + ".size", "as fontes de 36 e 72 px só têm dígitos: use-as apenas em valores numéricos");
-
-      switch (w.type) {
-        case WType::Text:
-          if (w.label.empty()) rep.error(wp + ".label", "o texto estático não pode ficar vazio");
-          break;
-        case WType::Image:
-          if (!validImageSrc(w.src, ctx, why)) rep.error(wp + ".src", why);
-          break;
-        case WType::Button:
-          if (w.label.empty()) rep.error(wp + ".label", "o botão precisa de um rótulo");
-          if (!validAction(w.action, l))
-            rep.error(wp + ".action", "ação inválida '" + w.action + "' (use page:<id existente>, home, diag, settings, brightness ou reconnect)");
-          break;
-        case WType::RpmAnim: {
-          if (w.anim_src != "builtin" && w.anim_src != "files") {
-            rep.error(wp + ".anim.src", "origem da animação deve ser builtin ou files");
-            break;
-          }
-          if (w.hyst > 500) rep.error(wp + ".anim.hyst", "histerese deve ficar entre 0 e 500 rpm");
-          if (w.anim_src == "builtin") {
-            if (ctx.builtin_frames && w.bounds.size() + 1 != (size_t)ctx.builtin_frames)
-              rep.error(wp + ".anim.bounds", "a animação embutida tem " + std::to_string(ctx.builtin_frames) + " quadros: informe " +
-                                                 std::to_string(ctx.builtin_frames - 1) + " fronteiras");
-          } else {
-            if (w.frames < 2 || w.frames > kMaxAnimFrames)
-              rep.error(wp + ".anim.n", "quantidade de quadros deve ficar entre 2 e " + std::to_string(kMaxAnimFrames));
-            else if (w.bounds.size() + 1 != w.frames)
-              rep.error(wp + ".anim.bounds", "são necessárias " + std::to_string(w.frames - 1) + " fronteiras para " +
-                                                 std::to_string(w.frames) + " quadros");
-            if (ctx.files && w.frames >= 2 && w.frames <= kMaxAnimFrames) {
-              for (int f = 0; f < w.frames; ++f) {
-                char nm[24];
-                snprintf(nm, sizeof nm, "anim_%02d.bin", f);
-                if (!ctx.files->fileExists(nm)) {
-                  rep.error(wp + ".anim", std::string("quadro ausente: ") + nm + " (envie a sequência completa)");
-                  break;
-                }
-              }
-            }
-          }
-          for (size_t bi = 1; bi < w.bounds.size(); ++bi) {
-            if (w.bounds[bi] <= w.bounds[bi - 1]) {
-              rep.error(wp + ".anim.bounds", "as fronteiras devem ser crescentes");
-              break;
-            }
-            if ((int)w.bounds[bi] - (int)w.bounds[bi - 1] <= 2 * (int)w.hyst) {
-              rep.error(wp + ".anim.bounds", "fronteiras muito próximas para a histerese escolhida");
-              break;
-            }
-          }
-          break;
-        }
-        default: break;
-      }
-
-      // legibilidade: texto sobre o fundo efetivo
-      const uint32_t bg = effectiveBg(l, p, w);
-      if (w.type == WType::Value || w.type == WType::Text) checkContrast(l, p, w, effectiveText(l, w), bg, wp + ".color", "texto", rep);
-      if (w.type == WType::Value && !w.label.empty()) checkContrast(l, p, w, l.style.dim, bg, wp + ".label", "rótulo", rep);
-      if (w.type == WType::Button) checkContrast(l, p, w, effectiveText(l, w), w.bg != kInherit ? (uint32_t)w.bg : l.style.panel_hi, wp + ".color", "texto do botão", rep);
-    }
-    if (cost > kMaxCostPerPage)
-      rep.error(pp, "página complexa demais para a memória da placa (custo " + std::to_string(cost) + " de " +
+    Counts c;
+    for (size_t wi = 0; wi < p.widgets.size(); ++wi)
+      validateWidget(l, p, p.widgets[wi], pp + ".widgets[" + std::to_string(wi) + "]", false, ctx, rep, c);
+    if (c.cost > kMaxCostPerPage)
+      rep.error(pp, "página complexa demais para a memória da placa (custo " + std::to_string(c.cost) + " de " +
                         std::to_string(kMaxCostPerPage) + "): remova alguns instrumentos");
-    if (images > kMaxImagesPerPage)
-      rep.error(pp, "imagens demais na página (máximo " + std::to_string(kMaxImagesPerPage) + ")");
-    if (anims > 1) rep.error(pp, "use no máximo uma animação por página");
+    if (c.images > kMaxImagesPerPage)
+      rep.error(pp, "imagens/animações demais na página (máximo " + std::to_string(kMaxImagesPerPage) + ")");
+    if (c.anims > 1) rep.error(pp, "use no máximo uma animação por RPM por página");
   }
   if (total > kMaxWidgetsTotal)
     rep.error("pages", "instrumentos demais no tema (" + std::to_string(total) + "); máximo " + std::to_string(kMaxWidgetsTotal));

@@ -57,6 +57,9 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 .list>div:hover{background:var(--pn2)}
 .thumbs{display:flex;flex-wrap:wrap;gap:4px}.thumbs canvas{border:1px solid var(--bd);border-radius:4px;background:#000}
 .tab{display:none}.tab.on{display:block}
+.rotbtns button{min-height:28px;padding:2px 8px}
+.seqth{display:flex;flex-wrap:wrap;gap:3px;margin:4px 0}.seqth canvas{height:44px;border:1px solid var(--bd);border-radius:3px;background:#222}.seqth canvas.cur{outline:2px solid var(--ac)}
+.prog{height:8px;background:var(--pn2);border-radius:4px;overflow:hidden}.prog i{display:block;height:100%;background:var(--ac);width:0}
 table{border-collapse:collapse;width:100%}td,th{padding:3px 6px;border-bottom:1px solid var(--bd);text-align:left}
 </style>
 </head>
@@ -75,14 +78,14 @@ table{border-collapse:collapse;width:100%}td,th{padding:3px 6px;border-bottom:1p
 <div id="simnote" class="warnbox" style="margin:8px 12px;display:none"></div>
 
 <div id="t-pages" class="tab on"><main>
-  <section class="pn"><h2>Páginas</h2><div id="pages"></div>
-    <div class="row"><button id="pgAdd">+ Nova</button><button id="pgDup">Duplicar</button></div>
+  <section class="pn"><h2 id="pgH2">Páginas</h2><div id="pages"></div>
+    <div class="row" id="pgBtns"><button id="pgAdd">+ Nova</button><button id="pgDup">Duplicar</button></div>
     <h2 style="margin-top:12px">Adicionar instrumento</h2><div class="pal" id="palette"></div>
     <p class="note" id="cap"></p>
   </section>
   <section class="pn"><div class="row"><b id="pgTitle"></b><span class="grow"></span>
     <label class="note">Grade <select id="gridSel" style="flex:0"><option>1</option><option selected>4</option><option>8</option></select></label>
-    <label class="note"><input type="checkbox" id="live"> valores ao vivo</label></div>
+    <label class="note" id="liveLbl"><input type="checkbox" id="live"> valores ao vivo</label></div>
     <div id="wrap"><div id="screen" class="grid"></div></div>
     <p class="note" id="demoNote"></p>
     <div class="row" id="alignRow"></div>
@@ -93,7 +96,6 @@ table{border-collapse:collapse;width:100%}td,th{padding:3px 6px;border-bottom:1p
 
 <div id="t-style" class="tab"><main><section class="pn" style="grid-column:1/-1"><h2>Estilo global</h2><div id="styleBox"></div>
   <p class="note">Cada instrumento pode substituir estas cores. O contraste é validado ao salvar.</p></section></main></div>
-<div id="t-splash" class="tab"><main><section class="pn" style="grid-column:1/-1"><h2>Inicialização</h2><div id="splashBox"></div></section></main></div>
 <div id="t-anim" class="tab"><main><section class="pn" style="grid-column:1/-1"><h2>Animação por RPM</h2><div id="animBox"></div></section></main></div>
 <div id="t-themes" class="tab"><main><section class="pn" style="grid-column:1/-1"><h2>Temas e perfis</h2><div id="themesBox"></div></section></main></div>
 <div id="t-files" class="tab"><main><section class="pn" style="grid-column:1/-1"><h2>Arquivos de imagem</h2><div id="filesBox"></div></section></main></div>
@@ -114,22 +116,42 @@ async function api(method,path,body,query){
   return {ok:r.ok,status:r.status,json:j,text:t};
 }
 const FONT_PX=[12,16,20,28,36,72], FONT_NAMES=['Pequeno (12)','Normal (16)','Médio (20)','Grande (28)','Número (36, só dígitos)','Número enorme (72, só dígitos)'];
-const TYPES={value:'Valor',bar:'Barra',gauge:'Mostrador',text:'Texto',image:'Imagem',status:'Estado',button:'Botão',rpmanim:'Animação RPM'};
+const TYPES={value:'Valor',bar:'Barra',gauge:'Mostrador',text:'Texto',image:'Imagem',seq:'Animação GIF/vídeo',status:'Estado',button:'Botão',rpmanim:'Animação RPM'};
+const SPLASH_TYPES=['image','text','seq'];
 const ACTIONS=[['home','Página inicial'],['diag','Diagnóstico'],['settings','Ajustes'],['brightness','Alternar brilho'],['reconnect','Reconectar OBD']];
 const UNITS={'°C':[['°C',1,0],['°F',1.8,32]],'kPa':[['kPa',1,0],['bar',0.01,0],['psi',0.145038,0]],'km/h':[['km/h',1,0],['mph',0.621371,0]],'L/h':[['L/h',1,0],['gal/h',0.264172,0]],'g/s':[['g/s',1,0],['lb/min',0.13228,0]]};
-const DEF={type:'value',x:0,y:0,w:80,h:40,item:'',label:'',unit:'',nounit:false,dec:-1,scale:1,off:0,size:1,align:0,color:'',bg:'',accent:'',min:0,max:100,vert:false,marker:false,shiftc:false,state:false,srcl:false,zones:[],src:'',action:'',anim:null};
+const DEF={type:'value',x:0,y:0,w:80,h:40,item:'',label:'',unit:'',nounit:false,dec:-1,scale:1,off:0,size:1,align:0,color:'',bg:'',accent:'',min:0,max:100,vert:false,marker:false,shiftc:false,state:false,srcl:false,zones:[],src:'',action:'',rot:0,anim:null};
 const STYLE_KEYS=[['bg','Fundo'],['panel','Cartões'],['panelHi','Botões e trilhas'],['text','Texto'],['dim','Texto secundário'],['ok','OK (verde)'],['warn','Aviso'],['err','Alerta / shift'],['info','Informação'],['accent','Destaque / barra']];
 const S={info:null,cat:[],catMap:{},layout:null,saved:null,files:[],profiles:[],page:0,sel:-1,tab:'pages',live:false,values:null,issues:[],dirty:false,previewing:false,grid:4,binCache:{}};
 
 // ---- espelhos de regras do firmware (o firmware valida de verdade; aqui e so orientacao) ----
-function cost(w){switch(w.t){case'value':return 3+(w.bg?1:0)+(w.state?1:0);case'bar':return 2+(w.marker?1:0);case'gauge':return 4;case'text':return 1;case'image':return 2;case'status':return 3;case'button':return 3;case'rpmanim':return 4+(w.state?1:0)}return 3}
+function cost(w){let c=3;switch(w.t){case'value':c=3+(w.bg?1:0)+(w.state?1:0);break;case'bar':c=2+(w.marker?1:0);break;case'gauge':c=4;break;case'text':c=1;break;case'image':c=2;break;case'status':c=3;break;case'button':c=3;break;case'rpmanim':c=4+(w.state?1:0);break;case'seq':c=3}
+  if(w.rot&&!['image','rpmanim','seq'].includes(w.t))c+=4;return c}
 const nw=w=>{const o=Object.assign(clone(DEF),{t:w.t||'value',frames:0},w);if(o.anim&&o.anim.n)o.frames=o.anim.n;return o};          // com padroes
 function compact(w){const o={t:w.t,x:w.x|0,y:w.y|0,w:w.w|0,h:w.h|0};for(const k of Object.keys(DEF)){if(k==='type')continue;const v=w[k];if(v===undefined||v===null)continue;const d=DEF[k];if(JSON.stringify(v)===JSON.stringify(d))continue;if(Array.isArray(v)&&!v.length)continue;o[k]=v}
   if((w.t==='bar'||w.t==='gauge')){o.min=w.min;o.max=w.max}
-  if(w.t==='rpmanim'){const a=clone(w.anim||{src:'builtin',hyst:100,bounds:[]});if(w.frames)a.n=w.frames;o.anim=a}return o}
-function layoutOut(){const L=clone(S.layout);L.pages=L.pages.map(p=>({id:p.id,title:p.title,...(p.bg?{bg:p.bg}:{}),w:p.w.map(compact)}));return L}
-function layoutIn(L){const o=clone(L);o.pages=(o.pages||[]).map(p=>({...p,w:(p.w||[]).map(w=>nw(w))}));return o}
-const curPage=()=>S.layout.pages[S.page];
+  if(w.rot)o.rot=((Math.round(w.rot)%360)+360)%360;else delete o.rot;
+  if(w.t==='rpmanim'){const a=clone(w.anim||{src:'builtin',hyst:100,bounds:[]});if(w.frames)a.n=w.frames;if(a.name==='anim'||!a.name)delete a.name;o.anim=a}
+  if(w.t==='seq'){const a=w.anim||{};o.anim={name:a.name||'',fps:a.fps||10,n:w.frames||0}}
+  return o}
+function layoutOut(){const L=clone(S.layout);L.pages=L.pages.map(p=>({id:p.id,title:p.title,...(p.bg?{bg:p.bg}:{}),w:p.w.map(compact)}));
+  L.splash={ms:L.splash.ms,...(L.splash.bg?{bg:L.splash.bg}:{}),w:(L.splash.w||[]).map(compact)};return L}
+function layoutIn(L){const o=clone(L);o.pages=(o.pages||[]).map(p=>({...p,w:(p.w||[]).map(w=>nw(w))}));
+  const sp=o.splash=o.splash||{};
+  if(!sp.w){ // formato antigo: duas imagens (left/right) ou o tema padrao
+    const mk=(src,x)=>({t:'image',x,y:45,w:150,h:150,src});
+    if(sp.left){sp.w=sp.right?[mk(sp.left,5),mk(sp.right,165)]:[mk(sp.left,85)]}else sp.w=[mk('builtin:honda',5),mk('builtin:gengar',165)];
+    delete sp.left;delete sp.right}
+  sp.w=sp.w.map(w=>nw(w));if(!sp.ms)sp.ms=2500;return o}
+const isSplash=()=>S.tab==='splash';
+function splashPage(){const sp=S.layout.splash;return{id:'splash',title:'Inicialização',get bg(){return sp.bg||''},set bg(v){sp.bg=v},w:sp.w}}
+const curPage=()=>isSplash()?splashPage():S.layout.pages[S.page];
+// caixa ocupada por um instrumento girado em torno do centro (espelha rotatedBounds do firmware)
+function rbounds(w){const a=(w.rot||0)*Math.PI/180,c=Math.abs(Math.cos(a)),s=Math.abs(Math.sin(a));const bw=w.w*c+w.h*s,bh=w.w*s+w.h*c,cx=w.x+w.w/2,cy=w.y+w.h/2;
+  return{x0:Math.floor(cx-bw/2+.001),y0:Math.floor(cy-bh/2+.001),x1:Math.ceil(cx+bw/2-.001),y1:Math.ceil(cy+bh/2-.001)}}
+const inScreen=w=>{const b=rbounds(w);return b.x0>=0&&b.y0>=0&&b.x1<=320&&b.y1<=240};
+function clampMove(w){const b=rbounds(w);w.x+=-Math.min(0,b.x0)+Math.min(0,320-b.x1);w.y+=-Math.min(0,b.y0)+Math.min(0,240-b.y1)}
+const seqFile=(name,i)=>name+'_'+String(i).padStart(2,'0')+'.bin';
 const selW=()=>S.sel>=0?curPage().w[S.sel]:null;
 function markDirty(){S.dirty=JSON.stringify(layoutOut())!==S.saved;$('#bSave').classList.toggle('pri',true);scheduleValidate();renderStatus()}
 function hex2rgb(x){return [parseInt(x.slice(1,3),16),parseInt(x.slice(3,5),16),parseInt(x.slice(5,7),16)]}
@@ -155,18 +177,27 @@ let valTimer=null;
 async function pollValues(){clearTimeout(valTimer);const r=await api('GET','/api/values');if(r.ok){S.values=r.json;renderStatus();if(S.live)renderPreview()}valTimer=setTimeout(pollValues,1500)}
 
 // ============================================================================ renderizacao geral
-function renderAll(){renderTabs();renderPages();renderPalette();renderPreview();renderProps();renderStatus();renderMsgs();renderStyle();renderSplash();renderAnim();renderThemes();renderFiles()}
-function renderTabs(){const T=[['pages','Páginas'],['style','Estilo'],['splash','Inicialização'],['anim','Animação RPM'],['themes','Temas'],['files','Arquivos']];const n=$('#tabs');n.replaceChildren(...T.map(([k,t])=>h('button',{class:S.tab===k?'on':'',onclick:()=>{S.tab=k;$$('.tab').forEach(e=>e.classList.toggle('on',e.id==='t-'+k));renderTabs();if(k==='anim')renderAnim();if(k==='themes')renderThemes();if(k==='files')renderFiles()}},t)))}
+function renderAll(){renderTabs();renderPages();renderPalette();renderPreview();renderProps();renderStatus();renderMsgs();renderStyle();renderAnim();renderThemes();renderFiles()}
+const TABS=[['pages','Páginas'],['splash','Inicialização'],['style','Estilo'],['anim','Animação RPM'],['themes','Temas'],['files','Arquivos']];
+function showTab(k){S.tab=k;S.sel=-1;$$('.tab').forEach(e=>e.classList.toggle('on',e.id==='t-'+(k==='splash'?'pages':k)));renderTabs();
+  if(k==='pages'||k==='splash')renderAll();if(k==='anim')renderAnim();if(k==='themes')renderThemes();if(k==='files')renderFiles()}
+function renderTabs(){const n=$('#tabs');n.replaceChildren(...TABS.map(([k,t])=>h('button',{class:S.tab===k?'on':'',onclick:()=>showTab(k)},t)))}
 function renderStatus(){const v=S.values,i=S.info;if(!i)return;const link=['desconectado','conectando','adaptador sem ECU','ECU comunicando'][v?v.link:0];
   $('#status').textContent=`${i.mode} · ${v&&v.paused?'OBD pausado durante a edição':link} · fw ${i.firmware}${S.dirty?' · alterações não salvas':''}${S.previewing?' · prévia na tela':''}`;
   window.onbeforeunload=S.dirty?(e=>{e.preventDefault();return''}):null}
 function renderMsgs(){const b=$('#msgs');const items=[];(S.msg||[]).forEach(x=>items.push(h('div',{class:x.kind||'o'},x.m)));
-  S.issues.forEach(i=>{const d=h('div',{class:i.error?'':'w',onclick:()=>{const m=/pages\[(\d+)\](?:\.widgets\[(\d+)\])?/.exec(i.path);if(m){S.page=+m[1];S.sel=m[2]!==undefined?+m[2]:-1;renderAll()}}},(i.path?i.path+': ':'')+i.msg);items.push(d)});
+  S.issues.forEach(i=>{const d=h('div',{class:i.error?'':'w',onclick:()=>{const m=/pages\[(\d+)\](?:\.(?:widgets|w)\[(\d+)\])?/.exec(i.path),sm=/^splash(?:\.w\[(\d+)\])?/.exec(i.path);if(m){const pg=+m[1],sl=m[2]!==undefined?+m[2]:-1;showTab('pages');S.page=pg;S.sel=sl;renderAll()}else if(sm){const sl=sm[1]!==undefined?+sm[1]:-1;showTab('splash');S.sel=sl;renderAll()}}},(i.path?i.path+': ':'')+i.msg);items.push(d)});
   if(!items.length&&S.layout)items.push(h('div',{class:'o'},'Nenhum problema encontrado.'));b.replaceChildren(...items)}
-let vt=null;function scheduleValidate(){clearTimeout(vt);vt=setTimeout(async()=>{const r=await api('POST','/api/layout/validate',JSON.stringify(layoutOut()));if(r.json&&r.json.issues){S.issues=r.json.issues;S.badPaths=new Set(S.issues.filter(i=>i.error).map(i=>{const m=/^(pages\[\d+\]\.widgets\[\d+\])/.exec(i.path);return m?m[1]:''}));renderMsgs();renderPreview()}},500)}
+let vt=null;function scheduleValidate(){clearTimeout(vt);vt=setTimeout(async()=>{const r=await api('POST','/api/layout/validate',JSON.stringify(layoutOut()));if(r.json&&r.json.issues){S.issues=r.json.issues;S.badPaths=new Set(S.issues.filter(i=>i.error).map(i=>{const m=/^(pages\[\d+\]\.widgets\[\d+\]|splash\.w\[\d+\])/.exec(i.path);return m?m[1]:''}));renderMsgs();renderPreview()}},500)}
 
 // ============================================================================ paginas e paleta
-function renderPages(){const box=$('#pages');box.replaceChildren(...S.layout.pages.map((p,i)=>h('div',{class:'pg'+(i===S.page?' on':'')},
+function renderPages(){const box=$('#pages');
+  $('#pgH2').textContent=isSplash()?'Inicialização':'Páginas';$('#pgBtns').style.display=isSplash()?'none':'';$('#liveLbl').style.display=isSplash()?'none':'';
+  if(isSplash()){const sp=S.layout.splash;
+    box.replaceChildren(h('div',{class:'note'},'Esta é a tela que aparece ao ligar. Monte-a como uma página: imagens, textos e animações (GIF/vídeo convertidos). Um toque em qualquer ponto pula; a conexão com o carro continua em segundo plano e a apresentação não se repete em reconexões.'),
+      fld('Duração',h('span',{class:'row',style:'margin:0;flex:1'},h('input',{type:'range',min:500,max:10000,step:100,value:sp.ms,style:'flex:1;min-width:60px',oninput:e=>{sp.ms=+e.target.value;$('#spms').textContent=(sp.ms/1000).toFixed(1)+' s';markDirty()}}),h('b',{id:'spms'},(sp.ms/1000).toFixed(1)+' s'))),
+      fld('Fundo',colIn(curPage(),'bg',L().bg)));return}
+  box.replaceChildren(...S.layout.pages.map((p,i)=>h('div',{class:'pg'+(i===S.page?' on':'')},
   h('button',{title:'Página inicial após a apresentação',onclick:()=>{S.layout.start=p.id;markDirty();renderPages()}},S.layout.start===p.id?'★':'☆'),
   h('span',{onclick:()=>{S.page=i;S.sel=-1;renderAll()}},p.title),
   h('button',{onclick:()=>movePage(i,-1),disabled:i===0},'↑'),h('button',{onclick:()=>movePage(i,1),disabled:i===S.layout.pages.length-1},'↓'))));
@@ -175,11 +206,12 @@ function renderPages(){const box=$('#pages');box.replaceChildren(...S.layout.pag
 function newId(base){let id=(base||'pagina').toLowerCase().replace(/[^a-z0-9_-]/g,'').slice(0,12)||'pagina';let n=1,c=id;while(S.layout.pages.some(p=>p.id===c))c=id+(++n);return c}
 function addPage(dup){const src=curPage();const p=dup?clone(src):{id:'',title:'Nova página',w:[]};if(dup)p.title=(src.title+' (cópia)').slice(0,24);p.id=newId(dup?src.id:'pagina');S.layout.pages.splice(S.page+1,0,p);S.page++;S.sel=-1;markDirty();renderAll()}
 function movePage(i,d){const a=S.layout.pages;const j=i+d;if(j<0||j>=a.length)return;[a[i],a[j]]=[a[j],a[i]];if(S.page===i)S.page=j;else if(S.page===j)S.page=i;markDirty();renderAll()}
-function renderPalette(){const box=$('#palette');box.replaceChildren(...Object.keys(TYPES).map(t=>h('button',{onclick:()=>addWidget(t)},'+ '+TYPES[t])));
+function renderPalette(){const box=$('#palette');const sp=isSplash();const types=sp?SPLASH_TYPES:Object.keys(TYPES);box.replaceChildren(...types.map(t=>h('button',{onclick:()=>addWidget(t)},'+ '+TYPES[t])));
   const p=curPage();const c=p.w.reduce((a,w)=>a+cost(w),0),lim=S.info.limits;
-  $('#cap').textContent=`Instrumentos: ${p.w.length}/${lim.widgetsPerPage} · complexidade ${c}/${lim.costPerPage} (limite da memória da placa). Total no tema: ${S.layout.pages.reduce((a,x)=>a+x.w.length,0)}/${lim.widgetsTotal}.`}
-function addWidget(t){const w=nw({t});const d={value:{w:140,h:48,item:'obd.rpm',size:3,dec:0},bar:{w:200,h:12,item:'obd.rpm',min:0,max:8000},gauge:{w:100,h:100,item:'obd.rpm',min:0,max:8000,size:3},text:{w:100,h:16,label:'Texto',size:1},image:{w:80,h:60,src:'builtin:honda'},status:{w:160,h:26,item:'rev.link'},button:{w:90,h:40,label:'Botão',action:'home'},rpmanim:{w:150,h:170,anim:{src:'builtin',hyst:100,bounds:[1200,2200,3200,4200,5200]},state:true}}[t];Object.assign(w,d);
-  w.x=Math.min(100,320-w.w);w.y=Math.min(80,240-w.h);
+  $('#cap').textContent=sp?`Instrumentos: ${p.w.length}/${lim.splashWidgets} · complexidade ${c}/${lim.splashCost} · imagens e animações ${p.w.filter(w=>w.t==='image'||w.t==='seq').length}/${lim.imagesPerPage}. Só imagem, texto e animação são aceitos aqui.`
+    :`Instrumentos: ${p.w.length}/${lim.widgetsPerPage} · complexidade ${c}/${lim.costPerPage} (limite da memória da placa). Total no tema: ${S.layout.pages.reduce((a,x)=>a+x.w.length,0)}/${lim.widgetsTotal}.`}
+function addWidget(t){const w=nw({t});const sp=isSplash();const d={value:{w:140,h:48,item:'obd.rpm',size:3,dec:0},bar:{w:200,h:12,item:'obd.rpm',min:0,max:8000},gauge:{w:100,h:100,item:'obd.rpm',min:0,max:8000,size:3},text:{w:sp?280:100,h:sp?32:16,label:sp?'RevDash':'Texto',size:sp?3:1,align:sp?1:0},image:{w:80,h:60,src:'builtin:honda'},seq:{w:96,h:136,anim:{name:'',fps:10},frames:0},status:{w:160,h:26,item:'rev.link'},button:{w:90,h:40,label:'Botão',action:'home'},rpmanim:{w:150,h:170,anim:{src:'builtin',hyst:100,bounds:[1200,2200,3200,4200,5200]},state:true}}[t];Object.assign(w,d);
+  w.x=Math.min(100,320-w.w);w.y=Math.min(80,240-w.h);if(sp&&t==='text'){w.x=20;w.y=190}
   if(w.item&&S.catMap[w.item]){applyItem(w,w.item,true)}
   curPage().w.push(w);S.sel=curPage().w.length-1;markDirty();renderAll()}
 function applyItem(w,key,keepRange){const it=S.catMap[key];w.item=key;if(!it)return;w.dec=-1;w.scale=1;w.off=0;w.unit='';w.nounit=false;
@@ -196,14 +228,14 @@ const L=()=>S.layout.style;
 function renderPreview(){
   const wrap=$('#wrap');const avail=Math.max(300,(wrap.parentElement.clientWidth||640)-4);const sc=Math.max(1,Math.min(2.4,avail/320));S.scale=sc;
   wrap.style.width=(320*sc)+'px';wrap.style.height=(240*sc)+'px';const scr=$('#screen');scr.style.transform=`scale(${sc})`;
-  scr.classList.toggle('grid',true);const p=curPage();scr.style.background=p.bg||L().bg;
-  scr.replaceChildren(...p.w.map((w,i)=>widgetEl(w,i)));
-  $('#pgTitle').textContent='Página: '+p.title+(S.layout.start===p.id?' (inicial)':'');
-  $('#demoNote').textContent=S.live?'Valores ao vivo do RevDash (sensores indisponíveis aparecem como "--").':'Valores DEMONSTRATIVOS (não são do carro). A prévia web aproxima o visual; confira com "Pré-visualizar no RevDash" — fontes e renderização do LVGL diferem um pouco.';
+  scr.classList.toggle('grid',true);const p=curPage();scr.style.background=p.bg||L().bg;S.seqEls=[];
+  scr.replaceChildren(...p.w.map((w,i)=>widgetEl(w,i)));seqTick();
+  $('#pgTitle').textContent=isSplash()?'Inicialização (tela ao ligar)':'Página: '+p.title+(S.layout.start===p.id?' (inicial)':'');
+  $('#demoNote').textContent=isSplash()?'A animação toca em repetição durante a apresentação. A prévia web aproxima o visual; confira com "Pré-visualizar no RevDash".':S.live?'Valores ao vivo do RevDash (sensores indisponíveis aparecem como "--").':'Valores DEMONSTRATIVOS (não são do carro). A prévia web aproxima o visual; confira com "Pré-visualizar no RevDash" — fontes e renderização do LVGL diferem um pouco.';
   renderPalette()}
 function widgetEl(w,i){
-  const e=h('div',{class:'w'+(i===S.sel?' sel':'')+((S.badPaths&&S.badPaths.has(`pages[${S.page}].widgets[${i}]`))?' bad':''),style:`left:${w.x}px;top:${w.y}px;width:${w.w}px;height:${w.h}px`});
-  e.dataset.i=i;const st=L();const txt=w.color||st.text;
+  const e=h('div',{class:'w'+(i===S.sel?' sel':'')+((S.badPaths&&S.badPaths.has(isSplash()?`splash.w[${i}]`:`pages[${S.page}].widgets[${i}]`))?' bad':''),style:`left:${w.x}px;top:${w.y}px;width:${w.w}px;height:${w.h}px`});
+  e.dataset.i=i;const st=L();const txt=w.color||st.text;if(w.rot)e.style.transform=`rotate(${w.rot}deg)`;
   const it=S.catMap[w.item];
   if(w.t==='value'){
     if(w.bg){e.style.background=w.bg;e.style.borderRadius='8px'}
@@ -229,10 +261,11 @@ function widgetEl(w,i){
     e.append(h('div',{style:`position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;font-size:${FONT_PX[Math.min(w.size,3)]}px;color:${v==null?st.dim:txt}`},v==null?'--':fmt(v*w.scale+w.off,w)))
   }else if(w.t==='text'){e.append(h('div',{style:`font-size:${FONT_PX[Math.min(w.size,3)]}px;color:${txt};text-align:${['left','center','right'][w.align]};white-space:pre-wrap`},w.label))}
   else if(w.t==='image'){imgInto(e,w.src,w)}
+  else if(w.t==='seq'){seqInto(e,w)}
   else if(w.t==='status'){const link=w.item==='rev.link'||!w.item;const c=link?st.ok:st.dim;e.append(h('div',{style:`position:absolute;left:8px;top:7px;width:12px;height:12px;border-radius:6px;background:${c}`}),h('div',{style:`position:absolute;left:26px;top:3px;font-size:16px;color:${c};white-space:nowrap`},link?'ECU comunicando':(w.label||(it?it.name:''))))}
   else if(w.t==='button'){e.style.background=w.bg||st.panelHi;e.style.borderRadius='8px';e.append(h('div',{style:`position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;font-size:${FONT_PX[Math.min(w.size,3)]}px;color:${txt};white-space:pre-line`},w.action==='brightness'?w.label+'\n70%':w.label))}
   else if(w.t==='rpmanim'){const files=w.anim&&w.anim.src==='files';const c=h('div',{style:'position:absolute;inset:0;display:flex;align-items:center;justify-content:center'});
-    if(files)imgInto(c,'file:anim_00.bin',w);else c.append(figureSvg(Math.min(w.h,170)));e.append(c);
+    if(files)imgInto(c,'file:'+seqFile((w.anim&&w.anim.name)||'anim',0),w);else c.append(figureSvg(Math.min(w.h,170)));e.append(c);
     if(w.state)e.append(h('div',{style:`position:absolute;right:2px;top:0;font-size:12px;color:${st.dim}`},'quadro 1/'+(w.anim&&w.anim.bounds?w.anim.bounds.length+1:6)))}
   if(it&&it.avail==='nao suportado')e.title='Esta informação não é suportada pela ECU';
   e.addEventListener('pointerdown',ev=>startDrag(ev,i,e));
@@ -249,21 +282,24 @@ function imgInto(e,src,w){
 // ---- arrastar / redimensionar ----
 function startDrag(ev,i,el,dir){ev.preventDefault();S.sel=i;const w=curPage().w[i];const sc=S.scale,g=S.grid;const st={x:ev.clientX,y:ev.clientY,ox:w.x,oy:w.y,ow:w.w,oh:w.h};let moved=false;
   $$('.w').forEach(n=>n.classList.toggle('sel',+n.dataset.i===i));
-  const mv=e2=>{moved=true;const dx=Math.round((e2.clientX-st.x)/sc/g)*g,dy=Math.round((e2.clientY-st.y)/sc/g)*g;
-    if(!dir){w.x=Math.max(0,Math.min(320-w.w,st.ox+dx));w.y=Math.max(0,Math.min(240-w.h,st.oy+dy))}
-    else{let x=st.ox,y=st.oy,ww=st.ow,hh=st.oh;if(dir.includes('e'))ww=Math.max(16,st.ow+dx);if(dir.includes('s'))hh=Math.max(8,st.oh+dy);if(dir.includes('w')){const n=Math.min(st.ow-16,dx);x=st.ox+n;ww=st.ow-n}if(dir.includes('n')){const n=Math.min(st.oh-8,dy);y=st.oy+n;hh=st.oh-n}
-      w.x=Math.max(0,x);w.y=Math.max(0,y);w.w=Math.min(320-w.x,ww);w.h=Math.min(240-w.y,hh)}
+  const mv=e2=>{moved=true;let dx=Math.round((e2.clientX-st.x)/sc/g)*g,dy=Math.round((e2.clientY-st.y)/sc/g)*g;
+    if(!dir){w.x=st.ox+dx;w.y=st.oy+dy;clampMove(w)}
+    else{
+      if(w.rot){const r=-w.rot*Math.PI/180,c=Math.cos(r),s2=Math.sin(r),ddx=(e2.clientX-st.x)/sc,ddy=(e2.clientY-st.y)/sc;dx=Math.round((ddx*c-ddy*s2)/g)*g;dy=Math.round((ddx*s2+ddy*c)/g)*g}  // eixos do instrumento girado
+      let x=st.ox,y=st.oy,ww=st.ow,hh=st.oh;if(dir.includes('e'))ww=Math.max(16,st.ow+dx);if(dir.includes('s'))hh=Math.max(8,st.oh+dy);if(dir.includes('w')){const n=Math.min(st.ow-16,dx);x=st.ox+n;ww=st.ow-n}if(dir.includes('n')){const n=Math.min(st.oh-8,dy);y=st.oy+n;hh=st.oh-n}
+      if(!w.rot){w.x=Math.max(0,x);w.y=Math.max(0,y);w.w=Math.min(320-w.x,ww);w.h=Math.min(240-w.y,hh)}
+      else if(inScreen({...w,x,y,w:ww,h:hh})){w.x=x;w.y=y;w.w=ww;w.h=hh}}
     el.style.left=w.x+'px';el.style.top=w.y+'px';el.style.width=w.w+'px';el.style.height=w.h+'px'};
   const up=()=>{window.removeEventListener('pointermove',mv);window.removeEventListener('pointerup',up);if(moved){markDirty();renderPreview()}renderProps()};
   window.addEventListener('pointermove',mv);window.addEventListener('pointerup',up);renderProps()}
 $('#screen').addEventListener('pointerdown',e=>{if(e.target.id==='screen'){S.sel=-1;renderPreview();renderProps()}});
-window.addEventListener('keydown',e=>{if(!selW()||/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)||S.tab!=='pages')return;const w=selW(),g=e.shiftKey?1:S.grid;
-  if(e.key==='ArrowLeft')w.x=Math.max(0,w.x-g);else if(e.key==='ArrowRight')w.x=Math.min(320-w.w,w.x+g);else if(e.key==='ArrowUp')w.y=Math.max(0,w.y-g);else if(e.key==='ArrowDown')w.y=Math.min(240-w.h,w.y+g);
+window.addEventListener('keydown',e=>{if(!selW()||/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)||(S.tab!=='pages'&&S.tab!=='splash'))return;const w=selW(),g=e.shiftKey?1:S.grid;
+  if(e.key==='ArrowLeft'){w.x-=g;clampMove(w)}else if(e.key==='ArrowRight'){w.x+=g;clampMove(w)}else if(e.key==='ArrowUp'){w.y-=g;clampMove(w)}else if(e.key==='ArrowDown'){w.y+=g;clampMove(w)}
   else if(e.key==='Delete'||e.key==='Backspace'){curPage().w.splice(S.sel,1);S.sel=-1}else if((e.ctrlKey||e.metaKey)&&e.key==='d'){dupWidget()}else return;
   e.preventDefault();markDirty();renderAll()});
 $('#gridSel').onchange=e=>{S.grid=+e.target.value};$('#live').onchange=e=>{S.live=e.target.checked;renderPreview()};
 window.addEventListener('resize',()=>{if(S.layout)renderPreview()});
-function dupWidget(){const w=selW();if(!w)return;const c=clone(w);c.x=Math.min(320-c.w,c.x+8);c.y=Math.min(240-c.h,c.y+8);curPage().w.push(c);S.sel=curPage().w.length-1}
+function dupWidget(){const w=selW();if(!w)return;const c=clone(w);c.x+=8;c.y+=8;clampMove(c);curPage().w.push(c);S.sel=curPage().w.length-1}
 
 // ============================================================================ propriedades
 function fld(label,input){return h('div',{class:'row'},h('label',{},label),input)}
@@ -271,7 +307,12 @@ function numIn(w,k,opt={}){return h('input',{type:'number',value:w[k],step:opt.s
 function txtIn(w,k,max){return h('input',{type:'text',value:w[k]||'',maxlength:max,oninput:e=>{w[k]=e.target.value;markDirty();renderPreview()}})}
 function colIn(w,k,fallback){const on=!!w[k];const inp=h('input',{type:'color',value:w[k]||fallback,disabled:!on,oninput:e=>{w[k]=e.target.value;markDirty();renderPreview()}});
   return h('span',{class:'row',style:'margin:0;flex:1'},h('label',{style:'min-width:auto'},h('input',{type:'checkbox',checked:on,onchange:e=>{if(e.target.checked)w[k]=inp.value;else w[k]='';markDirty();renderPreview();renderProps()}}),' próprio'),inp,on?'':h('span',{class:'note'},'herdado'))}
+function rotIn(w){return h('input',{type:'number',value:w.rot||0,step:1,min:0,max:359,title:'Rotação em graus (sentido horário), em torno do centro do instrumento',onchange:e=>{setRot(w,+e.target.value||0)}})}
+function setRot(w,v){const old=w.rot||0;w.rot=((Math.round(v)%360)+360)%360;if(!inScreen(w)){clampMove(w);if(!inScreen(w)){w.rot=old;toast('Girar assim faria o instrumento sair da tela de 320×240: reduza o tamanho antes.','');renderProps();return}}
+  markDirty();renderPreview();renderProps()}
 function renderProps(){const box=$('#props');const w=selW();
+  if(!w&&isSplash()){box.replaceChildren(h('h2',{},'Inicialização'),h('p',{class:'note'},'Clique num item da prévia para editar. Adicione imagens, textos e animações (GIF, vídeo ou imagens em sequência) com os botões à esquerda; cada item pode ser movido, redimensionado e girado, como numa página.'),
+    h('p',{class:'note'},'Dica: para um GIF/vídeo, adicione "Animação GIF/vídeo", selecione-a e use "Importar GIF / vídeo…".'));return}
   if(!w){box.replaceChildren(h('h2',{},'Página'),fld('Título',h('input',{type:'text',value:curPage().title,maxlength:24,oninput:e=>{curPage().title=e.target.value;markDirty();renderPages();$('#pgTitle').textContent='Página: '+e.target.value}})),
     fld('Fundo',colIn(curPage(),'bg',L().bg)),
     h('div',{class:'row'},h('button',{onclick:()=>{const p=curPage();if(S.layout.pages.length<2)return toast('O tema precisa de ao menos uma página.','');if(!confirm('Excluir a página "'+p.title+'"?'))return;const id=p.id;S.layout.pages.splice(S.page,1);S.page=Math.max(0,S.page-1);if(S.layout.start===id)S.layout.start=S.layout.pages[0].id;
@@ -280,7 +321,11 @@ function renderProps(){const box=$('#props');const w=selW();
   const kids=[h('h2',{},TYPES[w.t]),
     h('div',{class:'row'},h('button',{onclick:()=>{dupWidget();markDirty();renderAll()}},'Duplicar'),h('button',{class:'dng',onclick:()=>{curPage().w.splice(S.sel,1);S.sel=-1;markDirty();renderAll()}},'Remover'))];
   const lim=S.info.limits;
-  kids.push(h('div',{class:'row'},...['x','y','w','h'].map(k=>h('span',{class:'row',style:'margin:0;flex:1'},h('label',{style:'min-width:12px'},k),numIn(w,k,{min:0,max:k==='x'||k==='w'?320:240})))));
+  kids.push(h('div',{class:'row'},...['x','y','w','h'].map(k=>h('span',{class:'row',style:'margin:0;flex:1'},h('label',{style:'min-width:12px'},k),numIn(w,k,{min:0,max:k==='x'||k==='w'?320:240}))),
+    h('span',{class:'row',style:'margin:0;flex:1'},h('label',{style:'min-width:12px',title:'Rotação'},'°'),rotIn(w))));
+  kids.push(h('div',{class:'row rotbtns'},h('span',{class:'note'},'Rotação'),h('button',{title:'Girar 90° para a esquerda',onclick:()=>setRot(w,(w.rot||0)-90)},'↺ 90°'),h('button',{title:'Girar 90° para a direita',onclick:()=>setRot(w,(w.rot||0)+90)},'↻ 90°'),h('button',{title:'Girar 180°',onclick:()=>setRot(w,(w.rot||0)+180)},'180°'),h('button',{title:'Sem rotação',onclick:()=>setRot(w,0)},'0°'),
+    h('input',{type:'range',min:0,max:359,step:5,value:w.rot||0,style:'flex:1;min-width:80px',oninput:e=>{const v=+e.target.value;const old=w.rot||0;w.rot=v;if(inScreen(w)){e.target.nextSibling&&(e.target.nextSibling.textContent=v+'°');markDirty();renderPreview()}else w.rot=old},onchange:()=>renderProps()}),h('span',{class:'note'},(w.rot||0)+'°')));
+  if(w.rot&&!['image','rpmanim','seq'].includes(w.t))kids.push(h('div',{class:'note'},`Instrumento girado usa uma camada extra de memória (área máxima ${S.info.limits.rotArea} px; custo +4). Imagens e animações giram sem esse limite.`));
   kids.push(h('div',{class:'row'},[['⇤','left'],['↔','hc'],['⇥','right'],['⤒','top'],['↕','vc'],['⤓','bottom']].map(([t,a])=>h('button',{title:'Alinhar à tela: '+a,onclick:()=>{if(a==='left')w.x=0;if(a==='hc')w.x=Math.round((320-w.w)/2);if(a==='right')w.x=320-w.w;if(a==='top')w.y=0;if(a==='vc')w.y=Math.round((240-w.h)/2);if(a==='bottom')w.y=240-w.h;markDirty();renderPreview();renderProps()}},t)),
     h('button',{title:'Trazer para frente',onclick:()=>moveZ(1)},'▲z'),h('button',{title:'Enviar para trás',onclick:()=>moveZ(-1)},'▼z')));
   if(['value','bar','gauge'].includes(w.t)||w.t==='status'){const it=S.catMap[w.item];
@@ -307,7 +352,8 @@ function renderProps(){const box=$('#props');const w=selW();
   if(w.t==='value')kids.push(h('label',{class:'note'},h('input',{type:'checkbox',checked:w.state,onchange:e=>{w.state=e.target.checked;markDirty();renderPreview()}}),' mostrar "sem dados / não suportado / dado antigo"'),h('br'),
     S.catMap[w.item]&&S.catMap[w.item].calc?h('label',{class:'note'},h('input',{type:'checkbox',checked:w.srcl,onchange:e=>{w.srcl=e.target.checked;markDirty();renderPreview()}}),' mostrar a origem do valor calculado'):null);
   if(w.t==='image')kids.push(fld('Imagem',imageSelect(v=>{w.src=v;markDirty();renderPreview();renderProps()},w.src,false)),h('div',{class:'row'},h('button',{onclick:()=>uploadImage(150,170,name=>{w.src='file:'+name;markDirty();renderAll()})},'Enviar imagem…')));
-  if(w.t==='rpmanim')kids.push(h('div',{class:'note'},'Configure a sequência na aba "Animação RPM".'));
+  if(w.t==='seq')kids.push(...seqProps(w));
+  if(w.t==='rpmanim')kids.push(h('div',{class:'note'},'Configure a sequência na aba "Animação RPM".'),h('button',{onclick:()=>{animSel=S.page+':'+S.sel;showTab('anim')}},'Abrir na aba Animação RPM'));
   const c=curPage().w.reduce((a,x)=>a+cost(x),0);if(c>lim.costPerPage)kids.push(h('div',{class:'warnbox'},`Esta página excede a complexidade suportada (${c}/${lim.costPerPage}). Remova instrumentos.`));
   box.replaceChildren(...kids)}
 function moveZ(d){const a=curPage().w,i=S.sel,j=i+d;if(j<0||j>=a.length)return;[a[i],a[j]]=[a[j],a[i]];S.sel=j;markDirty();renderAll()}
@@ -332,20 +378,11 @@ function renderStyle(){const st=L();const box=$('#styleBox');
     h('div',{class:'row'},h('button',{onclick:()=>{const d={bg:'#0B0E14',panel:'#161C28',panelHi:'#252F42',text:'#FFFFFF',dim:'#9AA5B8',ok:'#2ECC71',warn:'#FFB300',err:'#FF4538',info:'#4DAAFF',accent:'#19D3F5'};Object.assign(S.layout.style,d);markDirty();renderAll()}},'Cores padrão')));
   function upd(){[['text','bg'],['dim','bg']].forEach(([a,b])=>{const c=contrast(st[a],st[b]);const el=$('#ct-'+a);if(el){el.textContent=`contraste com o fundo ${c.toFixed(1)}:1`+(c<3?' — insuficiente':c<4.5?' — baixo':'');el.style.color=c<3?'var(--er)':c<4.5?'var(--wn)':'var(--ok)'}})}upd()}
 
-// ============================================================================ apresentacao
-function imageSelect(cb,cur,allowNone){const sel=h('select',{onchange:e=>cb(e.target.value)},allowNone?h('option',{value:''},'(nenhuma)'):null,h('option',{value:'builtin:honda',selected:cur==='builtin:honda'},'Placeholder Honda'),h('option',{value:'builtin:gengar',selected:cur==='builtin:gengar'},'Placeholder Gengar'),...S.files.filter(f=>!f.name.startsWith('anim_')).map(f=>h('option',{value:'file:'+f.name,selected:cur==='file:'+f.name},f.name)));return sel}
-function renderSplash(){const sp=S.layout.splash;const box=$('#splashBox');
-  box.replaceChildren(h('div',{class:'note'},'A apresentação mostra SOMENTE imagens (sem texto, indicador ou barra), em fundo escuro. Um toque em qualquer ponto pula. A conexão com o carro continua em segundo plano e a apresentação não se repete em reconexões.'),
-    fld('Duração',h('span',{class:'row',style:'margin:0;flex:1'},h('input',{type:'range',min:500,max:10000,step:100,value:sp.ms,oninput:e=>{sp.ms=+e.target.value;$('#spms').textContent=(sp.ms/1000).toFixed(1)+' s';markDirty()}}),h('b',{id:'spms'},(sp.ms/1000).toFixed(1)+' s'))),
-    fld('Imagem esquerda',imageSelect(v=>{sp.left=v;markDirty();renderSplash()},sp.left,false)),
-    fld('Imagem direita',imageSelect(v=>{sp.right=v;markDirty();renderSplash()},sp.right,true)),
-    h('div',{class:'row'},h('button',{onclick:()=>uploadImage(150,150,n=>{sp.left='file:'+n;markDirty();renderAll()})},'Enviar imagem (esquerda)…'),h('button',{onclick:()=>uploadImage(150,150,n=>{sp.right='file:'+n;markDirty();renderAll()})},'Enviar imagem (direita)…')),
-    h('div',{class:'row'},h('div',{style:'background:#05070b;display:flex;gap:8px;padding:8px;border-radius:8px;width:320px;height:240px;align-items:center;justify-content:center'},splashPrev(sp.left),sp.right?splashPrev(sp.right):null)),
-    h('div',{class:'note'},'As imagens ficam lado a lado em 320×240: use até ~150 px de largura cada. PNG com transparência é aceito; o arquivo convertido tem no máximo '+Math.round(S.info.limits.mediaBytes/1024)+' kB.'))}
-function splashPrev(src){const d=h('div',{style:'width:150px;height:150px;position:relative'});imgInto(d,src,{});return d}
+// ============================================================================ imagens e animacoes (GIF/video/WebP)
+function imageSelect(cb,cur,allowNone){const sel=h('select',{onchange:e=>cb(e.target.value)},allowNone?h('option',{value:''},'(nenhuma)'):null,h('option',{value:'builtin:honda',selected:cur==='builtin:honda'},'Placeholder Honda'),h('option',{value:'builtin:gengar',selected:cur==='builtin:gengar'},'Placeholder Gengar'),...S.files.filter(f=>!/_\d\d\.bin$/.test(f.name)).map(f=>h('option',{value:'file:'+f.name,selected:cur==='file:'+f.name},f.name)));return sel}
 
 // ============================================================================ imagem -> .bin (LVGL RGB565 / RGB565A8)
-function toBin(cv,alphaOK){const w=cv.width,hh=cv.height;const id=cv.getContext('2d').getImageData(0,0,w,hh).data;let hasA=false;if(alphaOK)for(let i=3;i<id.length;i+=4)if(id[i]<250){hasA=true;break}
+function toBin(cv,alphaOK,force){const w=cv.width,hh=cv.height;const id=cv.getContext('2d').getImageData(0,0,w,hh).data;let hasA=!!force;if(alphaOK&&!hasA)for(let i=3;i<id.length;i+=4)if(id[i]<250){hasA=true;break}
   const n=w*hh,size=12+n*2+(hasA?n:0);const b=new Uint8Array(size);b[0]=0x19;b[1]=hasA?0x14:0x12;b[4]=w&255;b[5]=w>>8;b[6]=hh&255;b[7]=hh>>8;b[8]=(w*2)&255;b[9]=(w*2)>>8;
   for(let i=0;i<n;i++){const r=id[i*4],g=id[i*4+1],bl=id[i*4+2];const v=((r>>3)<<11)|((g>>2)<<5)|(bl>>3);b[12+i*2]=v&255;b[13+i*2]=v>>8;if(hasA)b[12+n*2+i]=id[i*4+3]}return b}
 async function fetchBin(name){const parts=[];let off=0,size=1;while(off<size){const r=await api('GET','/api/file',null,{name,offset:off});if(!r.ok)return null;size=r.json.size;const bin=atob(r.json.data);const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);if(!u.length)break;parts.push(u);off+=u.length}const out=new Uint8Array(off);let p=0;parts.forEach(u=>{out.set(u,p);p+=u.length});return out}
@@ -366,36 +403,156 @@ async function uploadImage(mw,mh,done){const [f]=await pickFile('image/*');if(!f
   if(S.files.some(x=>x.name===name)&&!confirm('Já existe '+name+'. Substituir?'))return;toast('Enviando '+name+'…','o');await sendFile(name,b);await refreshFiles();toast(name+' enviado ('+Math.round(b.length/1024)+' kB).','o');done(name)}catch(e){toast('Falha: '+e.message,'')}}
 async function refreshFiles(){const r=await api('GET','/api/files');if(r.ok){S.files=r.json.files;S.fs=r.json}}
 
-// ============================================================================ animacao por RPM
-function animW(){return curPage().w.find(w=>w.t==='rpmanim')||S.layout.pages.flatMap(p=>p.w).find(w=>w.t==='rpmanim')}
-function renderAnim(){const box=$('#animBox');const w=animW();
-  if(!w){box.replaceChildren(h('p',{},'Nenhuma animação nas páginas. Adicione o instrumento "Animação RPM" na aba Páginas.'),h('button',{onclick:()=>{S.tab='pages';$$('.tab').forEach(e=>e.classList.toggle('on',e.id==='t-pages'));addWidget('rpmanim')}},'Adicionar à página atual'));return}
-  const a=w.anim||(w.anim={src:'builtin',hyst:100,bounds:[]});const lim=S.info.limits;const frames=a.src==='files'?(w.frames||0):(a.bounds.length+1);
-  const kids=[h('div',{class:'note'},'O quadro acompanha o RPM, avançando e retornando, com histerese. Com RPM inválido ou antigo a animação fica em estado neutro (quadro 1 esmaecido, "SEM DADOS"). Os quadros ficam na memória flash e são lidos um de cada vez (nunca todos na RAM).'),
-    fld('Origem',h('select',{onchange:e=>{a.src=e.target.value;if(a.src==='builtin'){w.frames=0;a.bounds=[1200,2200,3200,4200,5200]}markDirty();renderAnim();renderPreview()}},h('option',{value:'builtin',selected:a.src==='builtin'},'Sequência padrão (6 quadros demonstrativos)'),h('option',{value:'files',selected:a.src==='files'},'Minha sequência (arquivos enviados)'))),
-    fld('Histerese (rpm)',h('input',{type:'number',min:0,max:500,value:a.hyst,onchange:e=>{a.hyst=+e.target.value;markDirty()}})),
-    h('h2',{},'Fronteiras entre quadros (rpm) — '+(a.bounds.length+1)+' quadros'),
-    h('div',{class:'row'},...a.bounds.map((b,i)=>h('input',{type:'number',style:'width:84px;flex:none',value:b,step:100,onchange:e=>{a.bounds[i]=+e.target.value;markDirty()}}))),
-    h('div',{class:'note'},'As fronteiras devem ser crescentes e separadas por mais que o dobro da histerese.')];
-  if(a.src==='files'){kids.push(h('h2',{},'Quadros'),h('div',{class:'row'},h('button',{class:'pri',onclick:()=>importFrames(w,false)},'Enviar imagens (vários arquivos)…'),h('button',{onclick:()=>importFrames(w,true)},'Importar vídeo…')),
-    h('div',{class:'note'},`Limites: até ${lim.animFrames} quadros; cada quadro ≤ ${Math.round(lim.mediaBytes/1024)} kB (RGB565: largura×altura×2 bytes); espaço livre ${Math.round((S.fs.total-S.fs.used)/1024)} kB. Tamanho dos quadros = tamanho do instrumento (${w.w}×${w.h}).`),
-    h('div',{class:'thumbs',id:'thumbs'}),h('div',{class:'note'},'Vídeo: o navegador extrai quadros espaçados do arquivo (o RevDash NÃO reproduz MP4; só recebe os quadros já convertidos). Formatos aceitos dependem do navegador (MP4/WebM).'))}
-  box.replaceChildren(...kids);const th=$('#thumbs');if(th)for(let i=0;i<(w.frames||0);i++){const n=`anim_${String(i).padStart(2,'0')}.bin`;const c=S.binCache[n];if(c)th.append(cloneCanvas(c));else loadBin(n).then(cv=>{if(cv){S.binCache[n]=cv;const t=$('#thumbs');if(t)t.append(cloneCanvas(cv))}})}}
-async function importFrames(w,video){try{
-  const files=await pickFile(video?'video/*':'image/*',!video);if(!files.length)return;const lim=S.info.limits;const bg=L().bg;let cvs=[];
-  if(video){const n=+(prompt('Quantos quadros extrair do vídeo? (2 a '+lim.animFrames+')','8')||0);if(n<2||n>lim.animFrames)return toast('Quantidade inválida.','');cvs=await extractVideo(files[0],n,w.w,w.h,bg)}
-  else{files.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));if(files.length<2||files.length>lim.animFrames)return toast('Envie de 2 a '+lim.animFrames+' imagens.','');for(const f of files){const im=await loadImg(f);cvs.push(fitCanvas(im,im.naturalWidth,im.naturalHeight,w.w,w.h,bg))}}
-  const bins=cvs.map(c=>toBin(c,false));const big=bins.find(b=>b.length>lim.mediaBytes);if(big)return toast(`Quadro de ${Math.round(big.length/1024)} kB excede ${Math.round(lim.mediaBytes/1024)} kB: reduza o tamanho do instrumento.`,'');
-  const need=bins.reduce((a,b)=>a+b.length,0);await refreshFiles();const old=S.files.filter(f=>f.name.startsWith('anim_')).reduce((a,f)=>a+f.size,0);
-  if(need>S.fs.total-S.fs.used+old-16384)return toast(`Sem espaço: a sequência precisa de ${Math.round(need/1024)} kB e há ${Math.round((S.fs.total-S.fs.used+old)/1024)} kB livres.`,'');
-  for(let i=0;i<bins.length;i++){toast(`Enviando quadro ${i+1}/${bins.length}…`,'o');await sendFile(`anim_${String(i).padStart(2,'0')}.bin`,bins[i])}
-  for(let i=bins.length;i<lim.animFrames;i++)await api('POST','/api/file/delete','',{name:`anim_${String(i).padStart(2,'0')}.bin`});  // limpa sobras (ignora "em uso")
-  w.frames=bins.length;const a=w.anim;const top=8000;a.bounds=[];for(let i=1;i<bins.length;i++)a.bounds.push(Math.round((1000+(top-2000)*i/bins.length)/100)*100);
-  await refreshFiles();markDirty();renderAll();toast(`${bins.length} quadros enviados (${Math.round(need/1024)} kB). Ajuste as fronteiras e salve.`,'o')}catch(e){toast('Falha: '+e.message,'')}}
-function extractVideo(file,n,W,H,bg){return new Promise((res,rej)=>{const v=document.createElement('video');v.muted=true;v.preload='auto';v.src=URL.createObjectURL(file);const out=[];
-  v.onerror=()=>rej(new Error('o navegador não consegue abrir este vídeo (tente MP4 H.264 ou WebM)'));
-  v.onloadedmetadata=async()=>{const d=v.duration;if(!isFinite(d)||d<=0)return rej(new Error('duração do vídeo desconhecida'));
-    for(let i=0;i<n;i++){await new Promise(r=>{v.onseeked=r;v.currentTime=Math.min(d-0.01,d*i/(n-1))});out.push(fitCanvas(v,v.videoWidth,v.videoHeight,W,H,bg))}res(out)}})}
+// ============================================================================ sequencias de quadros (GIF / WebP animado / video / varias imagens)
+const animNameOk=n=>/^[a-z0-9-]{1,12}$/.test(n||'');
+function animNameFrom(fname){return fname.toLowerCase().replace(/\.[^.]+$/,'').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,12).replace(/-+$/,'')||'anim'}
+function usedAnimNames(except){const s=new Set();[...S.layout.pages.flatMap(p=>p.w),...S.layout.splash.w].forEach(w=>{if(w===except||!w.anim)return;
+  if(w.t==='seq'&&w.anim.name)s.add(w.anim.name);if(w.t==='rpmanim'&&w.anim.src==='files')s.add(w.anim.name||'anim')});return s}
+function uniqueAnimName(base,except){const used=usedAnimNames(except);let n=base.slice(0,12),k=1;while(used.has(n)){const suf=String(++k);n=base.slice(0,12-suf.length)+suf}return n}
+function frameCanvas(name,i){const f=seqFile(name,i);const c=S.binCache[f];if(c)return c;S.loading=S.loading||new Set();
+  if(!S.loading.has(f)){S.loading.add(f);loadBin(f).then(cv=>{if(cv){S.binCache[f]=cv;S.loading.delete(f);clearTimeout(S._pt);S._pt=setTimeout(()=>{if(S.layout){renderProps();if(S.tab==='anim')renderAnim()}},120)}})}return null}
+function seqInto(e,w){const a=w.anim||{};const holder=h('div',{style:'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden'});e.append(holder);
+  if(!w.frames||!a.name){holder.append(h('div',{class:'note',style:'padding:4px;text-align:center'},'sem animação — importe um GIF/vídeo'));return}
+  S.seqEls.push({holder,w,cur:-1})}
+function seqTick(){const t=performance.now();for(const s of S.seqEls||[]){const w=s.w,a=w.anim||{},n=w.frames||0;if(!n)continue;const idx=Math.floor(t*(a.fps||10)/1000)%n;if(idx===s.cur)continue;
+  const c=frameCanvas(a.name,idx);if(!c)continue;s.holder.replaceChildren(cloneCanvas(c));s.cur=idx}}
+setInterval(seqTick,80);
+function seqThumbs(name,n,cur){const th=h('div',{class:'seqth'});for(let i=0;i<n;i++){const c=frameCanvas(name,i);if(c){const k=cloneCanvas(c);if(i===cur)k.className='cur';k.title='quadro '+(i+1);th.append(k)}}return th}
+function seqProps(w){const a=w.anim||(w.anim={name:'',fps:10});const lim=S.info.limits;
+  const kids=[h('h2',{style:'margin-top:10px'},'Animação'),
+    fld('Nome',h('input',{type:'text',value:a.name||'',maxlength:12,placeholder:'a-z 0-9 -',oninput:e=>{a.name=e.target.value.toLowerCase().replace(/[^a-z0-9-]/g,'');markDirty();renderPreview()}})),
+    fld('Quadros/s',h('input',{type:'number',min:1,max:lim.seqFps,value:a.fps||10,onchange:e=>{a.fps=Math.max(1,Math.min(lim.seqFps,+e.target.value||10));markDirty();renderPreview();renderProps()}})),
+    h('div',{class:'note'},w.frames?`${w.frames} quadros · ${(w.frames/(a.fps||10)).toFixed(1)} s por volta (repete até o fim da apresentação).`:'Nenhuma animação importada ainda.'),
+    h('div',{class:'row'},h('button',{class:'pri',onclick:()=>importMedia(w,'seq')},'Importar GIF / vídeo…'))];
+  if(w.frames)kids.push(seqThumbs(a.name,w.frames));
+  kids.push(h('div',{class:'note'},`Aceita GIF, WebP animado, APNG, MP4/WebM (se o navegador abrir) ou várias imagens numeradas. Convertido aqui no navegador: até ${lim.animFrames} quadros, ${lim.seqFps} q/s, ≤ ${Math.round(lim.mediaBytes/1024)} kB por quadro. Os quadros ficam na memória flash e são lidos um de cada vez.`));return kids}
+
+// ---- leitura de fontes de midia: devolve {count,dur,w,h,label,frameAt(t)->canvas|img} ----
+function openVideo(f){return new Promise((res,rej)=>{const v=document.createElement('video');v.muted=true;v.preload='auto';v.playsInline=true;v.src=URL.createObjectURL(f);
+  v.onerror=()=>rej(new Error('o navegador não consegue abrir este vídeo (use MP4 H.264 no Chrome/Edge/Safari, ou WebM; o Chromium de código aberto não decodifica H.264 — ou converta antes com tools/video2frames.py)'));
+  v.onloadedmetadata=async()=>{
+    if(!isFinite(v.duration)){await new Promise(r=>{v.ontimeupdate=()=>{v.ontimeupdate=null;r()};v.currentTime=1e7});v.currentTime=0;await new Promise(r=>{v.onseeked=r})}   // WebM gravado pelo navegador nao informa a duracao
+    const d=v.duration;if(!isFinite(d)||d<=0)return rej(new Error('duração do vídeo desconhecida'));
+    res({kind:'video',count:Infinity,dur:d,w:v.videoWidth,h:v.videoHeight,label:`vídeo de ${d.toFixed(1)} s, ${v.videoWidth}×${v.videoHeight}`,
+      async frameAt(t){await new Promise(r=>{v.onseeked=r;v.currentTime=Math.min(d-0.01,Math.max(0,t))});const cv=document.createElement('canvas');cv.width=v.videoWidth;cv.height=v.videoHeight;cv.getContext('2d').drawImage(v,0,0);return cv}})}})}
+async function openAnimImage(f){
+  if(typeof ImageDecoder==='undefined')throw new Error('este navegador não decodifica GIF/WebP animado (use Chrome, Edge ou Safari recentes) — ou converta antes com tools/video2frames.py');
+  const type=f.type||(/\.gif$/i.test(f.name)?'image/gif':/\.webp$/i.test(f.name)?'image/webp':'image/png');
+  const dec=new ImageDecoder({data:await f.arrayBuffer(),type});await dec.tracks.ready;const count=dec.tracks.selectedTrack.frameCount;
+  if(count<2)throw new Error('o arquivo tem um só quadro; escolha um GIF/vídeo animado ou várias imagens');
+  const cum=[0];let w=0,h=0;for(let i=0;i<count;i++){const im=(await dec.decode({frameIndex:i})).image;cum.push(cum[i]+((im.duration||0)/1e6||0.04));w=im.displayWidth;h=im.displayHeight;im.close()}
+  const dur=cum[count];
+  return {kind:'anim',count,dur,w,h,label:`${count} quadros, ${dur.toFixed(1)} s, ${w}×${h}`,
+    async frameAt(t){let i=0;while(i<count-1&&cum[i+1]<=t)i++;const im=(await dec.decode({frameIndex:i})).image;const cv=document.createElement('canvas');cv.width=im.displayWidth;cv.height=im.displayHeight;cv.getContext('2d').drawImage(im,0,0);im.close();return cv}}}
+async function openSource(files){
+  const f0=files[0];
+  if(files.length>1||(f0.type.startsWith('image/')&&!/gif|webp|png/.test(f0.type))){
+    const fs=[...files].sort((x,y)=>x.name.localeCompare(y.name,undefined,{numeric:true}));const ims=[];for(const f of fs)ims.push(await loadImg(f));
+    if(ims.length<2)throw new Error('envie ao menos 2 imagens (ou um GIF/vídeo)');
+    return {kind:'images',count:ims.length,dur:ims.length*0.1,w:ims[0].naturalWidth,h:ims[0].naturalHeight,label:ims.length+' imagens, '+ims[0].naturalWidth+'×'+ims[0].naturalHeight,async frameAt(t){return ims[Math.min(ims.length-1,Math.floor(t/0.1+1e-6))]}}}
+  if(f0.type.startsWith('video/')||/\.(mp4|webm|mov|m4v)$/i.test(f0.name))return openVideo(f0);
+  return openAnimImage(f0)}
+// instantes da fonte que viram quadros
+function mediaPlan(src,st){const span=Math.max(0.05,src.dur-st.start);let n,fps;
+  if(st.mode==='cut'){fps=st.fps;n=Math.min(st.n,Math.floor(span*fps+1e-6));const maxN=src.count===Infinity?1e9:src.count;n=Math.min(n,maxN)}
+  else{n=Math.min(st.n,src.count===Infinity?st.n:src.count);fps=Math.max(1,Math.min(S.info.limits.seqFps,Math.round(n/span)))}
+  n=Math.max(0,n);const times=[];for(let i=0;i<n;i++)times.push(st.mode==='cut'?st.start+i/fps:st.start+span*i/n);return {n,fps,times}}
+function fitDims(sw,sh,maxW,maxH,n,bpp,budget){const lim=S.info.limits.mediaBytes;let k=Math.min(maxW/sw,maxH/sh,1);
+  k=Math.min(k,Math.sqrt(lim/(bpp*sw*sh+1)),Math.sqrt(Math.max(1,budget)/(n*bpp*sw*sh+1)))*0.985;
+  return {w:Math.max(8,Math.floor(sw*k)),h:Math.max(8,Math.floor(sh*k))}}
+function oldSeqBytes(name,n){let t=0;for(let i=0;i<n;i++){const f=S.files.find(x=>x.name===seqFile(name,i));if(f)t+=f.size}return t}
+async function importMedia(w,kind){
+  const files=await pickFile('.gif,.webp,.apng,.png,.jpg,.jpeg,.mp4,.webm,.mov,.m4v,image/*,video/*',true);if(!files.length)return;
+  let src;try{toast('Lendo o arquivo…','o');src=await openSource(files)}catch(e){return toast('Falha: '+e.message,'')}
+  S.msg=[];renderMsgs();await refreshFiles();
+  const lim=S.info.limits,a=w.anim||(w.anim={});const rpm=kind==='rpm';
+  const bgDef=rpm?(curPage().bg||L().bg):(isSplash()?(S.layout.splash.bg||L().bg):(curPage().bg||L().bg));
+  const st={mode:rpm?'sum':'cut',fps:Math.min(lim.seqFps,10),n:Math.min(lim.animFrames,rpm?8:16),start:0,maxW:rpm?Math.min(w.w,150):Math.min(w.w>=16?w.w:96,320),maxH:rpm?Math.min(w.h,170):Math.min(w.h>=16?w.h:136,240),alpha:false,bg:bgDef,fit:!rpm};
+  if(!rpm&&w.frames===0){st.maxW=Math.max(st.maxW,96);st.maxH=Math.max(st.maxH,136)}
+  const name=rpm?(a.src==='files'&&a.name?a.name:uniqueAnimName('anim',w)):(animNameOk(a.name)?a.name:uniqueAnimName(animNameFrom(files[0].name),w));
+  const dlg=$('#dlg');const info=h('div',{class:'note'}),prog=h('div',{class:'prog'},h('i')),goBtn=h('button',{class:'pri'},'Converter e enviar');
+  const num=(k,min,max,step)=>h('input',{type:'number',min,max,step:step||1,value:st[k],onchange:e=>{st[k]=Math.max(min,Math.min(max,+e.target.value||min));e.target.value=st[k];upd()}});
+  const budget=()=>Math.max(0,S.fs.total-S.fs.used+oldSeqBytes(name,rpm?(w.frames||0):(w.frames||0))-24576);
+  function upd(){const p=mediaPlan(src,st);const bpp=st.alpha?3:2;const d=p.n>=2?fitDims(src.w,src.h,st.maxW,st.maxH,p.n,bpp,budget()):{w:0,h:0};
+    const per=12+d.w*d.h*bpp;info.textContent=p.n<2?'Com estes ajustes sobram menos de 2 quadros: aumente "Quadros", diminua "Início" ou reduza os quadros por segundo.':
+      `${p.n} quadros${st.mode==='cut'?` a ${p.fps} q/s = ${(p.n/p.fps).toFixed(1)} s do trecho escolhido`:` espalhados por todo o trecho (${(src.dur-st.start).toFixed(1)} s)`} · cada quadro ${d.w}×${d.h} px, ${Math.round(per/1024)} kB · total ${Math.round(per*p.n/1024)} kB (livre: ${Math.round(budget()/1024)} kB).`;
+    goBtn.disabled=p.n<2}
+  const rows=[h('h2',{},'Importar animação'),h('div',{class:'note'},'Fonte: '+src.label+'. O RevDash não reproduz GIF/MP4: os quadros são reduzidos e convertidos aqui no navegador (RGB565) e depois tocam da memória flash.'),
+    h('div',{class:'row'},h('label',{style:'min-width:130px'},'Como caber'),h('select',{onchange:e=>{st.mode=e.target.value;upd();sub.style.display=st.mode==='cut'?'':'none'}},
+      h('option',{value:'cut',selected:st.mode==='cut'},'Cortar: usar só um trecho (mantém a velocidade)'),h('option',{value:'sum',selected:st.mode==='sum'},'Resumir: pular quadros e usar tudo'))),
+    h('div',{class:'row'},h('label',{style:'min-width:130px'},'Máx. de quadros'),num('n',2,lim.animFrames),h('label',{style:'min-width:90px'},'Início (s)'),num('start',0,Math.max(0,Math.floor(src.dur*10)/10-0.1),0.1))];
+  const sub=h('div',{class:'row',style:st.mode==='cut'?'':'display:none'},h('label',{style:'min-width:130px'},'Quadros por segundo'),num('fps',1,lim.seqFps));
+  rows.push(sub,h('div',{class:'row'},h('label',{style:'min-width:130px'},'Tamanho máx. (px)'),num('maxW',8,320),h('span',{},'×'),num('maxH',8,240)),
+    h('div',{class:'row'},h('label',{style:'min-width:130px'},'Fundo'),h('select',{onchange:e=>{st.alpha=e.target.value==='alpha';upd();bgIn.disabled=st.alpha}},h('option',{value:'bg',selected:!st.alpha},'Pintar com a cor ao lado (menor)'),h('option',{value:'alpha',selected:st.alpha},'Transparente (50% maior)')),
+      (()=>{return null})()));
+  const bgIn=h('input',{type:'color',value:st.bg,oninput:e=>{st.bg=e.target.value}});rows.push(h('div',{class:'row'},h('label',{style:'min-width:130px'},'Cor de fundo'),bgIn,h('span',{class:'note'},'use a cor do fundo da tela onde a animação vai ficar')));
+  if(!rpm)rows.push(h('label',{class:'note'},h('input',{type:'checkbox',checked:true,onchange:e=>{st.fit=e.target.checked}}),' ajustar o tamanho do instrumento ao da animação'));
+  rows.push(info,prog,h('div',{class:'row'},goBtn,h('button',{onclick:()=>dlg.close()},'Cancelar')));
+  dlg.replaceChildren(...rows);dlg.showModal();upd();
+  goBtn.onclick=async()=>{goBtn.disabled=true;const bar=prog.firstChild;try{
+    const p=mediaPlan(src,st);const bpp=st.alpha?3:2;const d=fitDims(src.w,src.h,st.maxW,st.maxH,p.n,bpp,budget());const bins=[];
+    for(let i=0;i<p.n;i++){info.textContent=`Convertendo quadro ${i+1}/${p.n}…`;bar.style.width=(i/p.n*50)+'%';const im=await src.frameAt(p.times[i]);
+      const cv=document.createElement('canvas');cv.width=d.w;cv.height=d.h;const c=cv.getContext('2d');if(!st.alpha){c.fillStyle=st.bg;c.fillRect(0,0,d.w,d.h)}c.drawImage(im,0,0,d.w,d.h);bins.push(toBin(cv,st.alpha,st.alpha))}
+    const big=bins.find(b=>b.length>lim.mediaBytes);if(big)throw new Error('quadro de '+Math.round(big.length/1024)+' kB excede o limite; reduza o tamanho');
+    const need=bins.reduce((x,b)=>x+b.length,0);if(need>budget()+24576-4096)throw new Error('sem espaço no RevDash: precisa de '+Math.round(need/1024)+' kB, livres '+Math.round(budget()/1024)+' kB (apague arquivos na aba Arquivos)');
+    for(let i=0;i<bins.length;i++){info.textContent=`Enviando quadro ${i+1}/${bins.length}…`;bar.style.width=(50+i/bins.length*50)+'%';await sendFile(seqFile(name,i),bins[i])}
+    for(let i=bins.length;i<Math.max(w.frames||0,lim.animFrames);i++)if(S.files.some(x=>x.name===seqFile(name,i)))await api('POST','/api/file/delete','',{name:seqFile(name,i)});  // sobras (ignora "em uso")
+    w.frames=bins.length;
+    if(rpm){a.src='files';a.name=name;a.hyst=a.hyst||100;distributeBounds(w)}
+    else{a.name=name;a.fps=p.fps;if(st.fit){const cx=w.x+w.w/2,cy=w.y+w.h/2;w.w=d.w;w.h=d.h;w.x=Math.round(cx-d.w/2);w.y=Math.round(cy-d.h/2);clampMove(w)}}
+    delete S.binCache[seqFile(name,0)];bins.forEach((b,i)=>{S.binCache[seqFile(name,i)]=binToCanvas(b)});
+    await refreshFiles();dlg.close();markDirty();renderAll();toast(`${bins.length} quadros enviados (${Math.round(need/1024)} kB, ${d.w}×${d.h}). Veja a prévia e salve para aplicar.`,'o')}
+  catch(e){info.textContent='Falha: '+e.message;goBtn.disabled=false}}}
+
+// ============================================================================ aba "Animacao RPM"
+let animSel='',animRpm=2500,animNoData=false;
+function allAnims(){const out=[];S.layout.pages.forEach((p,pi)=>p.w.forEach((w,wi)=>{if(w.t==='rpmanim')out.push({w,key:pi+':'+wi,label:`${p.title} · instrumento ${wi+1}`})}));return out}
+function distributeBounds(w){const a=w.anim,n=a.src==='files'?(w.frames||1):6;a.bounds=[];if(n<2)return;const lo=1000,hi=7000,step=(hi-lo)/n;for(let i=1;i<n;i++)a.bounds.push(Math.round((lo+step*i)/50)*50);
+  const gaps=a.bounds.slice(1).map((b,i)=>b-a.bounds[i]);if(gaps.length){const gap=Math.min(...gaps);if(2*a.hyst>=gap)a.hyst=Math.max(0,Math.floor((gap-1)/20)*10)}}
+function boundsIssues(w){const a=w.anim,n=a.src==='files'?(w.frames||0):6,out=[];
+  if(a.src==='files'&&n<2)out.push('Importe uma sequência de ao menos 2 quadros.');
+  else{if(a.bounds.length!==n-1)out.push(`São necessárias ${n-1} fronteiras para ${n} quadros (há ${a.bounds.length}).`);
+    for(let i=1;i<a.bounds.length;i++){if(a.bounds[i]<=a.bounds[i-1]){out.push('As fronteiras devem ser crescentes.');break}if(a.bounds[i]-a.bounds[i-1]<=2*a.hyst){out.push(`Fronteiras muito próximas para a histerese de ${a.hyst} rpm (precisam diferir em mais de ${2*a.hyst}). Reduza a histerese ou afaste as faixas.`);break}}}
+  if(a.hyst>500)out.push('Histerese máxima: 500 rpm.');return out}
+function animFrameAt(w,rpm){const b=w.anim.bounds;let k=0;while(k<b.length&&rpm>=b[k])k++;return k}
+function renderAnim(){const box=$('#animBox');const list=allAnims();
+  if(!list.length){box.replaceChildren(h('p',{},'Nenhuma animação por RPM no tema. Ela troca de quadro conforme o RPM do motor (por exemplo, um boneco que corre mais rápido).'),
+    h('button',{class:'pri',onclick:()=>{showTab('pages');addWidget('rpmanim')}},'Adicionar à página atual'));return}
+  const cur=list.find(x=>x.key===animSel)||list[0];animSel=cur.key;const w=cur.w;const a=w.anim||(w.anim={src:'builtin',hyst:100,bounds:[]});const lim=S.info.limits;
+  const files=a.src==='files',n=files?(w.frames||0):Math.max(1,a.bounds.length+1);const issues=boundsIssues(w);
+  const kids=[];
+  if(list.length>1)kids.push(fld('Animação',h('select',{onchange:e=>{animSel=e.target.value;renderAnim()}},...list.map(x=>h('option',{value:x.key,selected:x.key===cur.key},x.label)))));
+  kids.push(h('div',{class:'note'},'O quadro acompanha o RPM, com histerese para não piscar. Sem RPM válido a animação fica em estado neutro (quadro 1 esmaecido e "SEM DADOS"). Os quadros ficam na memória flash e são lidos um de cada vez.'),
+    fld('Origem',h('select',{onchange:e=>{if(e.target.value==='builtin'){a.src='builtin';w.frames=0;a.bounds=[1200,2200,3200,4200,5200];a.hyst=100}else{a.src='files';a.name=a.name||uniqueAnimName('anim',w);if(!w.frames)a.bounds=[]}markDirty();renderAnim();renderPreview()}},
+      h('option',{value:'builtin',selected:!files},'Sequência padrão (6 quadros demonstrativos)'),h('option',{value:'files',selected:files},'Minha sequência (GIF / vídeo / imagens)'))),
+    fld('Histerese (rpm)',h('input',{type:'number',min:0,max:500,step:10,value:a.hyst,onchange:e=>{a.hyst=Math.max(0,Math.min(500,+e.target.value||0));markDirty();renderAnim()}})));
+  if(files)kids.push(h('div',{class:'row'},h('button',{class:'pri',onclick:()=>importMedia(w,'rpm')},'Importar GIF / vídeo / imagens…'),n>=2?h('button',{onclick:()=>{distributeBounds(w);markDirty();renderAnim()}},'Distribuir faixas igualmente'):null,
+    h('span',{class:'note'},`Até ${lim.animFrames} quadros; tamanho do instrumento ${w.w}×${w.h}.`)));
+  if(files&&n<2){kids.push(h('div',{class:'warnbox'},'Ainda não há quadros. Importe um GIF, WebP animado, vídeo ou várias imagens numeradas.'))}
+  else{
+    const idx=animNoData?-1:animFrameAt(w,animRpm);
+    const prev=h('div',{style:`width:${Math.min(w.w,150)}px;height:${Math.min(w.h,170)}px;background:${L().bg};border:1px solid var(--bd);border-radius:8px;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden`});
+    const showFrame=i=>{prev.replaceChildren();const fi=Math.max(0,i);if(files){const c=frameCanvas(a.name||'anim',fi);if(c)prev.append(cloneCanvas(c))}else prev.append(figureSvg(Math.min(w.h,150)));
+      prev.style.opacity=i<0?'.35':'1';if(i<0)prev.append(h('div',{style:`position:absolute;left:0;right:0;text-align:center;color:${L().warn};font-size:12px`},'SEM DADOS'))};
+    const rows=h('div',{});
+    const rowEls=[];
+    for(let i=0;i<n;i++){const lo=i?a.bounds[i-1]:0,hi=i<n-1?a.bounds[i]:null;
+      const thumb=files?(()=>{const c=frameCanvas(a.name||'anim',i);const k=c?cloneCanvas(c):h('span',{class:'note'},'…');if(c)k.style.height='36px';return k})():h('b',{},'#'+(i+1));
+      const r=h('div',{class:'row',style:'border-radius:6px;padding:2px 4px'},thumb,h('span',{style:'min-width:70px'},'Quadro '+(i+1)),h('span',{class:'note',style:'min-width:100px'},hi===null?`a partir de ${lo} rpm`:`${lo} até`),
+        hi===null?h('span',{class:'note'},'(sem limite)'):h('input',{type:'number',step:50,style:'width:90px;flex:none',value:hi,onchange:e=>{a.bounds[i]=+e.target.value||0;markDirty();renderAnim()}}),hi===null?null:h('span',{class:'note'},'rpm'));
+      rowEls.push(r);rows.append(r)}
+    const mark=i=>rowEls.forEach((r,k)=>r.style.background=k===i?'var(--pn2)':'');mark(idx);showFrame(idx);
+    const rpmLbl=h('b',{},animNoData?'sem dados':animRpm+' rpm');
+    kids.push(h('h2',{},`Quadros e faixas de RPM — ${n} quadros`),
+      h('div',{class:'row'},prev,h('div',{style:'flex:1;min-width:180px'},h('div',{class:'note'},'Teste: arraste para ver qual quadro aparece em cada RPM.'),
+        h('div',{class:'row'},h('input',{type:'range',min:0,max:9000,step:50,value:animRpm,style:'flex:1;min-width:120px',oninput:e=>{animRpm=+e.target.value;const i=animNoData?-1:animFrameAt(w,animRpm);rpmLbl.textContent=animNoData?'sem dados':animRpm+' rpm';mark(i);showFrame(i)}}),rpmLbl),
+        h('label',{class:'note'},h('input',{type:'checkbox',checked:animNoData,onchange:e=>{animNoData=e.target.checked;renderAnim()}}),' simular "sem dados de RPM"'))),
+      rows,
+      ...(issues.length?[h('div',{class:'warnbox',style:'border-color:var(--er)'},...issues.map(m=>h('div',{},m)),h('button',{onclick:()=>{distributeBounds(w);markDirty();renderAnim()}},'Corrigir automaticamente'))]:[h('div',{class:'note',style:'color:var(--ok)'},'Faixas válidas.')]),
+      h('div',{class:'note'},'A simulação acima ignora a histerese (o firmware a aplica ao subir/descer de quadro).'));
+    if(files)kids.push(h('div',{class:'row'},h('button',{class:'dng',onclick:()=>{if(!confirm('Voltar à sequência padrão? Os quadros enviados continuam na aba Arquivos até você apagá-los.'))return;a.src='builtin';w.frames=0;a.bounds=[1200,2200,3200,4200,5200];a.hyst=100;markDirty();renderAnim();renderPreview()}},'Voltar à sequência padrão'),
+      h('span',{class:'note'},`Espaço livre no RevDash: ${Math.round((S.fs.total-S.fs.used)/1024)} kB.`)))}
+  box.replaceChildren(...kids)}
 
 // ============================================================================ temas / perfis / pacotes
 function renderThemes(){const box=$('#themesBox');let name='';
@@ -404,7 +561,10 @@ function renderThemes(){const box=$('#themesBox');let name='';
     h('table',{},...S.profiles.map(p=>h('tr',{},h('td',{},p),h('td',{},h('button',{onclick:async()=>{const r=await api('GET','/api/profile',null,{name:p});if(r.ok){S.layout=layoutIn(r.json);S.page=0;S.sel=-1;markDirty();renderAll();toast('Perfil "'+p+'" carregado no editor (ainda não salvo/aplicado).','o')}}},'Carregar'),h('button',{class:'dng',onclick:async()=>{if(!confirm('Apagar o perfil '+p+'?'))return;await api('POST','/api/profile/delete','',{name:p});const r=await api('GET','/api/profiles');S.profiles=r.json.profiles;renderThemes()}},'Apagar'))))),
     h('div',{class:'row'},h('button',{onclick:exportPkg},'Exportar pacote do tema…'),h('button',{onclick:importPkg},'Importar pacote…')))}
 function showIssues(r){S.issues=(r.json&&r.json.issues)||[{error:true,path:'',msg:(r.json&&r.json.error)||('erro '+r.status)}];renderMsgs()}
-function refFiles(Lo){const s=new Set();const add=x=>{if(x&&x.startsWith('file:'))s.add(x.slice(5))};add(Lo.splash.left);add(Lo.splash.right);Lo.pages.forEach(p=>p.w.forEach(w=>{if(w.t==='image')add(w.src);if(w.t==='rpmanim'&&w.anim&&w.anim.src==='files')for(let i=0;i<(w.frames||0);i++)s.add(`anim_${String(i).padStart(2,'0')}.bin`)}));return [...s]}
+function refFiles(Lo){const s=new Set();const add=x=>{if(x&&x.startsWith('file:'))s.add(x.slice(5))};
+  const seq=w=>{const a=w.anim||{};const n=w.frames||a.n||0;for(let i=0;i<n;i++)s.add(seqFile(a.name||'anim',i))};
+  const each=w=>{if(w.t==='image')add(w.src);if(w.t==='seq')seq(w);if(w.t==='rpmanim'&&w.anim&&w.anim.src==='files')seq(w)};
+  (Lo.splash.w||[]).forEach(each);Lo.pages.forEach(p=>p.w.forEach(each));return [...s]}
 async function exportPkg(){const Lo=layoutOut();const names=refFiles(Lo);const files={};
   for(const n of names){const b=(S.rawBin&&S.rawBin[n])||await fetchBin(n);if(!b)return toast('Não foi possível ler o arquivo '+n+' do RevDash.','');files[n]=btoaBytes(b)}
   const pkg={format:'revdash-theme',version:1,app:'RevDash',created:new Date().toISOString(),layout:Lo,files};
@@ -423,14 +583,25 @@ async function importPkg(){const [f]=await pickFile('.json,application/json');if
     ...problems.map(p=>h('div',{class:'warnbox',style:'border-color:var(--er)'},p)),...warns.map(p=>h('div',{class:'warnbox'},p)),
     problems.length?null:h('div',{class:'note'},'O tema será carregado no editor, sem aplicar. Você poderá revisar e então usar "Salvar e aplicar". O tema padrão continua disponível em "Restaurar padrão".'),
     h('div',{class:'row'},h('button',{class:'pri',disabled:problems.length>0,onclick:async()=>{dlg.close();try{
-      const map={};for(const n of Object.keys(pkg.files||{})){const raw=Uint8Array.from(atob(pkg.files[n]),c=>c.charCodeAt(0));let tn=n;const ex=S.files.find(x=>x.name===n);if(ex&&ex.size!==raw.length){tn=('imp'+Math.floor(Math.random()*90+10)+'_'+n).slice(-24)}if(!ex||ex.size!==raw.length){await sendFile(tn,raw);(S.rawBin=S.rawBin||{})[tn]=raw}map[n]=tn}
-      const rn=s=>s&&s.startsWith('file:')&&map[s.slice(5)]?'file:'+map[s.slice(5)]:s;Lo.splash.left=rn(Lo.splash.left);Lo.splash.right=rn(Lo.splash.right);Lo.pages.forEach(p=>p.w.forEach(w=>{if(w.t==='image')w.src=rn(w.src)}));
+      pkg.files=pkg.files||{};const rawLen=n=>atob(pkg.files[n]).length;
+      // sequências (GIF/vídeo): se algum quadro já existe com conteúdo diferente, a sequência inteira ganha outro nome
+      const allW=[...Lo.splash.w,...Lo.pages.flatMap(p=>p.w)];const seqW=allW.filter(w=>(w.t==='seq'||(w.t==='rpmanim'&&w.anim&&w.anim.src==='files'))&&w.frames);const renamed={};
+      for(const w of seqW){const old=w.anim.name||'anim';if(renamed[old]){w.anim.name=renamed[old];continue}
+        let conflict=false;for(let i=0;i<w.frames;i++){const n=seqFile(old,i);const ex=S.files.find(x=>x.name===n);if(ex&&pkg.files[n]&&ex.size!==rawLen(n))conflict=true}
+        if(conflict){let nn;do{nn=('i'+Math.floor(Math.random()*900+100)+old).slice(0,12)}while(S.files.some(x=>x.name===seqFile(nn,0)));
+          for(let i=0;i<w.frames;i++){pkg.files[seqFile(nn,i)]=pkg.files[seqFile(old,i)];delete pkg.files[seqFile(old,i)]}renamed[old]=nn;w.anim.name=nn}}
+      const map={};for(const n of Object.keys(pkg.files)){const raw=Uint8Array.from(atob(pkg.files[n]),c=>c.charCodeAt(0));let tn=n;const ex=S.files.find(x=>x.name===n);if(ex&&ex.size!==raw.length){tn=('imp'+Math.floor(Math.random()*90+10)+'_'+n).slice(-24)}if(!ex||ex.size!==raw.length){toast('Enviando '+tn+'…','o');await sendFile(tn,raw);(S.rawBin=S.rawBin||{})[tn]=raw}map[n]=tn}
+      const rn=s=>s&&s.startsWith('file:')&&map[s.slice(5)]?'file:'+map[s.slice(5)]:s;allW.forEach(w=>{if(w.t==='image')w.src=rn(w.src)});
       await refreshFiles();S.layout=Lo;S.page=0;S.sel=-1;markDirty();renderAll();toast('Pacote importado para o editor. Revise e use "Salvar e aplicar".','o')}catch(e){toast('Falha ao importar: '+e.message,'')}}},'Importar para o editor'),h('button',{onclick:()=>dlg.close()},'Cancelar')));dlg.showModal()}
 
 // ============================================================================ arquivos
+// quadros de animacao (<nome>_NN.bin) aparecem agrupados numa linha so
+function fileGroups(){const seqs={},out=[];for(const f of S.files){const m=/^(.+)_(\d\d)\.bin$/.exec(f.name);if(m&&animNameOk(m[1])){(seqs[m[1]]=seqs[m[1]]||[]).push(f)}else out.push({label:f.name,size:f.size,names:[f.name]})}
+  for(const k of Object.keys(seqs)){const a=seqs[k];if(a.length<2){a.forEach(f=>out.push({label:f.name,size:f.size,names:[f.name]}));continue}out.push({label:`Animação "${k}" (${a.length} quadros)`,size:a.reduce((x,f)=>x+f.size,0),names:a.map(f=>f.name)})}
+  return out.sort((x,y)=>x.label.localeCompare(y.label))}
 function renderFiles(){const box=$('#filesBox');const fs=S.fs||{total:0,used:0};
   box.replaceChildren(h('div',{class:'note'},`Espaço: ${Math.round(fs.used/1024)} kB usados de ${Math.round(fs.total/1024)} kB.`),
-    h('table',{},h('tr',{},h('th',{},'Arquivo'),h('th',{},'Tamanho'),h('th',{},'')),...S.files.map(f=>h('tr',{},h('td',{},f.name),h('td',{},Math.round(f.size/1024*10)/10+' kB'),h('td',{},h('button',{class:'dng',onclick:async()=>{if(!confirm('Apagar '+f.name+'?'))return;const r=await api('POST','/api/file/delete','',{name:f.name});if(!r.ok)return toast((r.json&&r.json.error)||'Falha ao apagar','');await refreshFiles();renderAll()}},'Apagar'))))),
+    h('table',{},h('tr',{},h('th',{},'Arquivo'),h('th',{},'Tamanho'),h('th',{},'')),...fileGroups().map(g=>h('tr',{},h('td',{},g.label),h('td',{},Math.round(g.size/1024*10)/10+' kB'),h('td',{},h('button',{class:'dng',onclick:async()=>{if(!confirm('Apagar '+g.label+'?'))return;let bad=null;for(const n of g.names){const r=await api('POST','/api/file/delete','',{name:n});if(!r.ok){bad=(r.json&&r.json.error)||'Falha ao apagar';break}}await refreshFiles();renderAll();if(bad)toast(bad,'')}},'Apagar'))))),
     h('div',{class:'row'},h('button',{onclick:()=>uploadImage(150,170,()=>renderAll())},'Enviar imagem…')))}
 
 // ============================================================================ barra superior

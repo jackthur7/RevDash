@@ -28,6 +28,8 @@ uint32_t linkColor(LinkState s) {
 
 namespace {
 
+IFileStore* g_media = nullptr;  // arquivos do usuario (driver "R:" e imagens giradas)
+
 uint32_t pick(int32_t c, uint32_t dflt) { return c == kInherit ? dflt : (uint32_t)c; }
 
 struct Val {
@@ -267,21 +269,121 @@ struct TextW : WidgetRt {
 };
 
 // ------------------------------------------------------------------------------- Image
-void setImageSrc(lv_obj_t* img, const std::string& src) {
-  if (src == "builtin:honda") lv_image_set_src(img, &img_boot_honda);
-  else if (src == "builtin:gengar") lv_image_set_src(img, &img_boot_gengar);
-  else if (src.rfind("file:", 0) == 0) lv_image_set_src(img, ("R:/" + src.substr(5)).c_str());
-}
+
+// Imagem de ARQUIVO (.bin do usuario) dentro de um instrumento. O LVGL le esses arquivos em modo "stream"
+// (linha a linha, sem ocupar RAM), mas o desenho girado exige a imagem inteira na memoria: por isso, quando
+// ha rotacao, o quadro e lido para um buffer (limitado a kMaxRotImgBytes; acima disso desenha sem girar).
+// Imagens embutidas (flash) giram direto, sem buffer. A rotacao e em torno do centro do instrumento.
+struct ImgSlot {
+  lv_obj_t* box = nullptr;
+  lv_obj_t* img = nullptr;
+  int rot = 0;
+  std::vector<uint8_t> buf;
+  lv_image_dsc_t dsc;
+  bool in_ram = false;
+
+  void init(lv_obj_t* b, lv_obj_t* i, int r) {
+    box = b;
+    img = i;
+    rot = r;
+    memset(&dsc, 0, sizeof dsc);
+    if (rot != 0) {
+      // O conteudo girado sai da caixa: sem isso o LVGL recorta o desenho nos limites do pai.
+      lv_obj_add_flag(box, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+      lv_obj_add_event_cb(box, extSizeCb, LV_EVENT_REFR_EXT_DRAW_SIZE, nullptr);
+      lv_obj_refresh_ext_draw_size(box);
+    }
+  }
+  static void extSizeCb(lv_event_t* e) {
+    lv_obj_t* o = lv_event_get_target_obj(e);
+    int32_t* sz = static_cast<int32_t*>(lv_event_get_param(e));
+    const int32_t half_diag = (int32_t)(std::sqrt((double)lv_obj_get_width(o) * lv_obj_get_width(o) + (double)lv_obj_get_height(o) * lv_obj_get_height(o)) / 2.0) + 2;
+    *sz = std::max(*sz, half_diag);
+  }
+  bool loadRam(const std::string& name) {
+    if (!g_media || !isSafeFileName(name)) return false;
+    auto r = g_media->open(name);
+    if (!r) return false;
+    const size_t sz = r->size();
+    if (sz <= 12 || sz > kMaxRotImgBytes + 12) return false;
+    buf.resize(sz);
+    if (r->readAt(0, buf.data(), sz) != sz) return false;
+    const uint8_t* h = buf.data();
+    if (h[0] != 0x19 || (h[1] != 0x12 && h[1] != 0x14)) return false;
+    if (in_ram) lv_image_cache_drop(&dsc);
+    dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+    dsc.header.cf = h[1];
+    dsc.header.flags = 0;
+    dsc.header.w = (uint16_t)(h[4] | (h[5] << 8));
+    dsc.header.h = (uint16_t)(h[6] | (h[7] << 8));
+    dsc.header.stride = (uint16_t)(h[8] | (h[9] << 8));
+    dsc.data_size = (uint32_t)(sz - 12);
+    dsc.data = buf.data() + 12;
+    return true;
+  }
+  void setFile(const std::string& name) {
+    if (rot != 0 && loadRam(name)) {
+      lv_image_set_src(img, &dsc);
+      lv_image_set_rotation(img, rot * 10);
+      in_ram = true;
+    } else {
+      in_ram = false;
+      lv_image_set_rotation(img, 0);
+      lv_image_set_src(img, ("R:/" + name).c_str());
+    }
+    lv_obj_center(img);
+    lv_obj_invalidate(img);
+  }
+  void setBuiltin(const void* src) {
+    lv_image_set_src(img, src);
+    if (rot != 0) lv_image_set_rotation(img, rot * 10);
+    lv_obj_center(img);
+  }
+};
 
 struct ImageW : WidgetRt {
+  ImgSlot slot;
   ImageW(lv_obj_t* parent, const Widget& w) {
     lv_obj_t* b = transparentBox(parent, w, kBg, false, 0);
     lv_obj_t* img = lv_image_create(b);
     lv_obj_remove_flag(img, LV_OBJ_FLAG_CLICKABLE);
-    setImageSrc(img, w.src);
-    lv_obj_center(img);
+    slot.init(b, img, w.rot);
+    if (w.src == "builtin:honda") slot.setBuiltin(&img_boot_honda);
+    else if (w.src == "builtin:gengar") slot.setBuiltin(&img_boot_gengar);
+    else if (w.src.rfind("file:", 0) == 0) slot.setFile(w.src.substr(5));
   }
   void update(const UiCtx&) override {}
+};
+
+// ---------------------------------------------------------------------------------- Seq
+// Animacao em sequencia (GIF/video convertidos): o quadro depende do tempo, nao dos dados.
+struct SeqW : WidgetRt {
+  Widget w;
+  ImgSlot slot;
+  int shown_ = -1;
+  uint32_t t0_ = 0;
+  bool started_ = false;
+  SeqW(lv_obj_t* parent, const Widget& wi) : w(wi) {
+    lv_obj_t* b = transparentBox(parent, w, kBg, false, 0);
+    lv_obj_t* img = lv_image_create(b);
+    lv_obj_remove_flag(img, LV_OBJ_FLAG_CLICKABLE);
+    slot.init(b, img, w.rot);
+    setFrame(0);
+  }
+  void setFrame(int i) {
+    slot.setFile(seqFileName(w.anim_name, i));
+    shown_ = i;
+  }
+  uint8_t frameIndex() const override { return (uint8_t)std::max(0, shown_); }
+  void update(const UiCtx& c) override {
+    if (!started_) {
+      t0_ = c.now;
+      started_ = true;
+    }
+    const uint32_t n = std::max<uint32_t>(1, w.frames);
+    const int idx = (int)((((uint64_t)(c.now - t0_)) * std::max<uint32_t>(1, w.fps) / 1000) % n);
+    if (idx != shown_) setFrame(idx);
+  }
 };
 
 // ------------------------------------------------------------------------------- Status
@@ -340,6 +442,7 @@ struct RpmAnimW : WidgetRt {
   std::vector<uint16_t> bounds;
   uint8_t n = 1;
   lv_obj_t *img_ = nullptr, *hint_ = nullptr, *cap_ = nullptr;
+  ImgSlot slot;
   int shown_ = -1;
   bool shown_neutral_ = false;
   RpmAnimW(lv_obj_t* parent, const Widget& wi) : w(wi), bounds(wi.bounds) {
@@ -349,7 +452,7 @@ struct RpmAnimW : WidgetRt {
     lv_obj_t* b = transparentBox(parent, w, kBg, false, 0);
     img_ = lv_image_create(b);
     lv_obj_remove_flag(img_, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_center(img_);
+    slot.init(b, img_, w.rot);
     setFrame(0);
     if (w.show_state) {
       hint_ = label(b, fontFor(1), kWarn, "SEM DADOS", 0, 0, w.w, LV_TEXT_ALIGN_CENTER);
@@ -361,11 +464,9 @@ struct RpmAnimW : WidgetRt {
   }
   void setFrame(int i) {
     if (w.anim_src == "builtin") {
-      lv_image_set_src(img_, kRpmFrames[std::min<int>(i, kRpmFrameCount - 1)]);
+      slot.setBuiltin(kRpmFrames[std::min<int>(i, kRpmFrameCount - 1)]);
     } else {
-      char p[32];
-      snprintf(p, sizeof p, "R:/anim_%02d.bin", i);
-      lv_image_set_src(img_, p);
+      slot.setFile(seqFileName(w.anim_name, i));
     }
     shown_ = i;
   }
@@ -392,28 +493,57 @@ struct RpmAnimW : WidgetRt {
 
 }  // namespace
 
+namespace {
+bool rotatesByContainer(const Widget& w) {
+  return w.rot != 0 && w.type != WType::Image && w.type != WType::RpmAnim && w.type != WType::Seq;
+}
+}  // namespace
+
 std::unique_ptr<App::PageRt> buildLayoutPage(App& app, const Layout& L, const Page& P) {
   std::unique_ptr<App::PageRt> rt(new App::PageRt());
   lv_obj_t* scr = app.newScreenPublic();
   lv_obj_set_style_bg_color(scr, C(pick(P.bg, L.style.bg)), 0);
   rt->scr = scr;
-  for (const Widget& w : P.widgets) {
+  for (const Widget& w0 : P.widgets) {
+    // Instrumento girado (nao-imagem): vive dentro de um recipiente transparente que gira em torno do centro.
+    // Os filhos usam coordenadas relativas ao recipiente.
+    lv_obj_t* parent = scr;
+    Widget w = w0;
+    if (rotatesByContainer(w0)) {
+      lv_obj_t* root = lv_obj_create(scr);
+      lv_obj_remove_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+      lv_obj_remove_flag(root, LV_OBJ_FLAG_CLICKABLE);
+      lv_obj_add_flag(root, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+      lv_obj_set_pos(root, w0.x, w0.y);
+      lv_obj_set_size(root, w0.w, w0.h);
+      lv_obj_set_style_bg_opa(root, LV_OPA_TRANSP, 0);
+      lv_obj_set_style_border_width(root, 0, 0);
+      lv_obj_set_style_pad_all(root, 0, 0);
+      lv_obj_set_style_radius(root, 0, 0);
+      lv_obj_set_style_transform_pivot_x(root, w0.w / 2, 0);
+      lv_obj_set_style_transform_pivot_y(root, w0.h / 2, 0);
+      lv_obj_set_style_transform_rotation(root, w0.rot * 10, 0);
+      parent = root;
+      w.x = 0;
+      w.y = 0;
+    }
     std::unique_ptr<WidgetRt> o;
     switch (w.type) {
       case WType::Value: {
-        auto* v = new ValueW(scr, w, L, P);
+        auto* v = new ValueW(parent, w, L, P);
         if (!rt->rpm_label && w.item == "obd.rpm") rt->rpm_label = v->primaryLabel();
         o.reset(v);
         break;
       }
-      case WType::Bar: o.reset(new BarW(scr, w)); break;
-      case WType::Gauge: o.reset(new GaugeW(scr, w)); break;
-      case WType::Text: o.reset(new TextW(scr, w)); break;
-      case WType::Image: o.reset(new ImageW(scr, w)); break;
-      case WType::Status: o.reset(new StatusW(scr, w)); break;
-      case WType::Button: o.reset(new ButtonW(scr, w, &app)); break;
+      case WType::Bar: o.reset(new BarW(parent, w)); break;
+      case WType::Gauge: o.reset(new GaugeW(parent, w)); break;
+      case WType::Text: o.reset(new TextW(parent, w)); break;
+      case WType::Image: o.reset(new ImageW(parent, w)); break;
+      case WType::Status: o.reset(new StatusW(parent, w)); break;
+      case WType::Button: o.reset(new ButtonW(parent, w, &app)); break;
+      case WType::Seq: o.reset(new SeqW(parent, w)); break;
       case WType::RpmAnim: {
-        auto* a = new RpmAnimW(scr, w);
+        auto* a = new RpmAnimW(parent, w);
         if (!rt->anim) rt->anim = a;
         o.reset(a);
         break;
@@ -430,7 +560,6 @@ struct FsHandle {
   std::unique_ptr<IFileReader> r;
   uint32_t pos = 0;
 };
-IFileStore* g_media = nullptr;
 lv_fs_drv_t g_drv;
 
 void* fsOpen(lv_fs_drv_t*, const char* path, lv_fs_mode_t mode) {

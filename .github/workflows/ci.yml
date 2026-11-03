@@ -76,5 +76,9 @@ jobs:
           from PIL import Image, ImageDraw
           im=Image.new('RGBA',(120,80),(0,0,0,0)); d=ImageDraw.Draw(im); d.ellipse((5,5,115,75),fill=(40,160,255,255)); im.save('/tmp/e2e/teste.png')
           for i,c in enumerate([(200,40,40),(40,200,40),(40,40,200)],1): Image.new('RGB',(150,170),c).save(f'/tmp/e2e/f{i}.png')
+          fr=[]
+          for i in range(30):
+              g=Image.new('RGB',(120,120),(20,20,20)); ImageDraw.Draw(g).ellipse((i*3,30,i*3+30,60),fill=(255,200,0)); fr.append(g)
+          fr[0].save('/tmp/e2e/balanco.gif',save_all=True,append_images=fr[1:],duration=100,loop=0)
           PY
           xvfb-run -a bash -c './build/sim/revdash_sim --editor --scenario all-params --data /tmp/rd --zoom 1 & sleep 3; node tools/e2e_editor.js; r=$?; kill %1; exit $r'

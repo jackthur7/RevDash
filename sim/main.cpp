@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "civic/layout.h"
 #include "dir_file_store.h"
 #include "headless.h"
 #include "http_server.h"
@@ -82,7 +83,7 @@ int keyWatch(void*, SDL_Event* ev) {
 void usage() {
   printf(
       "uso: revdash_sim [--scenario NOME] [--zoom N] [--settings ARQUIVO] [--boot-ms MS]\n"
-      "               [--shots DIR]  (gera capturas headless e sai)\n               [--record DIR] (quadros PNG de um roteiro, para GIF)   [--list]\n\n"
+      "               [--shots DIR]  (gera capturas headless e sai)\n               [--dump-layout] (imprime o JSON do tema padrao)\n               [--record DIR] (quadros PNG de um roteiro, para GIF)   [--list]\n\n"
       "Teclas na janela (mouse = toque):\n");
   for (size_t i = 0; i < sizeof kKeys / sizeof kKeys[0]; ++i)
     printf("  %s  %-16s %s\n", kKeyLabels[i], civic::scenarioKey(kKeys[i].scenario), civic::scenarioName(kKeys[i].scenario));
@@ -115,6 +116,10 @@ int main(int argc, char** argv) {
     else if (a == "--editor") editor_now = true;
     else if (a == "--editor-port") editor_port = std::atoi(next());
     else if (a == "--record") record_dir = next();
+    else if (a == "--dump-layout") {  // JSON do tema padrao (base de tools/video2frames.py)
+      printf("%s\n", civic::serializeLayout(civic::defaultLayout()).c_str());
+      return 0;
+    }
     else if (a == "--shot-dir") g_shot_dir = next();
     else if (a == "--list" || a == "--help" || a == "-h") {
       usage();

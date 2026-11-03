@@ -44,6 +44,8 @@ Tudo abaixo está **não verificado**. O que foi verificado fica no README (test
 - [ ] **Coexistência Bluetooth/Wi-Fi**: a política padrão pausa o OBD; "Manter OBD ativo" (experimental) pode piorar latência/estabilidade — medir antes de confiar.
 - [ ] **LittleFS**: tempo de gravação, desgaste, comportamento sem energia no meio de "Salvar" (a gravação é atômica no nível dos arquivos; o teste de queda de energia não foi feito).
 - [ ] Leitura de imagens `.bin` do LittleFS sem copiar para a RAM: verificada no simulador (RGB565); confirmar no ESP32 e o caso RGB565+alfa.
+- [ ] **Animação GIF/vídeo e rotação na placa:** a animação em sequência (até 24 quadros × 96 kB lidos da flash a ≤ 15 q/s) e o giro de instrumentos (camada temporária; imagem de arquivo girada é lida inteira para a RAM, ≤ 64 kB) foram validados **no simulador**; fluidez, uso de heap e efeito na latência OBD **não foram medidos na placa**. Calibrar `kMaxRotArea`, `kMaxRotImgArea`, `kMaxSeqFps` e `kMaxSplashCost`.
+- [ ] Importar GIF/WebP animado exige `ImageDecoder` (Chrome/Edge/Safari recentes); MP4 H.264 depende do codec do navegador — fora disso, usar `tools/video2frames.py`.
 - [ ] Desempenho do desenho de imagens do usuário e da animação por arquivos (SPI + leitura da flash) — fluidez e impacto na latência OBD.
 - [ ] Compatibilidade do editor em navegadores de celular (testado só em Chromium desktop com Playwright; importação de vídeo depende do codec do navegador).
 - [ ] Prévia web × LVGL: diferenças conferidas apenas no simulador (docs/screens/comparacao_previa_lvgl.png).

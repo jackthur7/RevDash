@@ -144,20 +144,14 @@ std::vector<std::string> LayoutStore::referencedFiles(const Layout& l) {
   auto add = [&](const std::string& s) {
     if (s.rfind("file:", 0) == 0) v.push_back(s.substr(5));
   };
-  add(l.splash.left);
-  add(l.splash.right);
-  for (const auto& p : l.pages) {
-    for (const auto& w : p.widgets) {
-      if (w.type == WType::Image) add(w.src);
-      if (w.type == WType::RpmAnim && w.anim_src == "files") {
-        for (int i = 0; i < w.frames; ++i) {
-          char n[24];
-          snprintf(n, sizeof n, "anim_%02d.bin", i);
-          v.push_back(n);
-        }
-      }
-    }
-  }
+  auto widget = [&](const Widget& w) {
+    if (w.type == WType::Image) add(w.src);
+    if ((w.type == WType::RpmAnim && w.anim_src == "files") || w.type == WType::Seq)
+      for (int i = 0; i < w.frames; ++i) v.push_back(seqFileName(w.anim_name, i));
+  };
+  for (const auto& w : l.splash.widgets) widget(w);
+  for (const auto& p : l.pages)
+    for (const auto& w : p.widgets) widget(w);
   return v;
 }
 

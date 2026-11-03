@@ -70,26 +70,63 @@ const api = async (page, method, path, body) => page.evaluate(async ([m, p, b]) 
   await page.waitForFunction(() => S.layout && !S.dirty && !/ff00aa/i.test(JSON.stringify(S.layout.style)), null, { timeout: 5000 });
   ok(!(await page.evaluate(() => S.dirty)), 'cancelar descarta as alterações');
 
-  // --- imagem do usuário (PNG -> .bin no navegador) usada na inicialização
+  // --- inicialização: é uma página editável (imagem, texto, rotação, GIF) como as demais
   await page.click('#tabs button:has-text("Inicialização")');
-  const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#splashBox button:has-text("esquerda")')]);
+  ok((await page.locator('#screen .w').count()) === 2, 'inicialização lista as 2 imagens padrão como instrumentos editáveis');
+  ok((await page.locator('#palette button:has-text("Texto")').count()) === 1 && (await page.locator('#palette button:has-text("Valor")').count()) === 0,
+     'a paleta da inicialização oferece só imagem, texto e animação');
+  await page.click('#palette button:has-text("Texto")');
+  await page.fill('#props textarea', 'RevDash');
+  ok((await page.locator('#screen .w').count()) === 3, 'texto adicionado à inicialização');
+  // rotação junto de x, y, w, h
+  await page.fill('#props input[title^="Rotação"]', '180');
+  await page.press('#props input[title^="Rotação"]', 'Tab');
+  ok(await page.evaluate(() => S.layout.splash.w[2].rot === 180) && /rotate\(180deg\)/.test(await page.locator('#screen .w').last().evaluate(e => e.style.transform)), 'rotação de 180° aplicada e mostrada na prévia');
+  await page.fill('#props input[title^="Rotação"]', '90');
+  await page.press('#props input[title^="Rotação"]', 'Tab');
+  ok(await page.evaluate(() => S.layout.splash.w[2].rot === 180) && /sair da tela/.test(await page.locator('#msgs').innerText()), 'rotação que tiraria o instrumento da tela é recusada com explicação');
+  // imagem do usuário (PNG -> .bin no navegador) no lugar da primeira imagem
+  await page.locator('#screen .w').first().click();
+  const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#props button:has-text("Enviar imagem")')]);
   await fc.setFiles(OUT + '/teste.png');
   await page.waitForFunction(() => S.files.some(f => f.name.startsWith('img_teste')), null, { timeout: 8000 });
   const files = JSON.parse((await api(page, 'GET', '/api/files')).t);
   ok(files.files.some(f => f.name === 'img_teste.bin' && f.size > 1000), 'imagem convertida no navegador e armazenada: ' + JSON.stringify(files.files.map(f => f.name + ':' + f.size)));
+  // GIF animado -> quadros .bin
+  await page.click('#palette button:has-text("Animação GIF")');
+  const [fcg] = await Promise.all([page.waitForEvent('filechooser'), page.click('#props button:has-text("Importar GIF")')]);
+  await fcg.setFiles(OUT + '/balanco.gif');
+  await page.waitForSelector('dialog[open] button.pri');
+  ok(/30 quadros/.test(await page.locator('dialog').innerText()), 'diálogo de importação mostra a fonte: 30 quadros do GIF');
+  await page.locator('dialog input[type=number]').first().fill('10');
+  await page.locator('dialog input[type=number]').first().press('Tab');
+  ok(/10 quadros/.test(await page.locator('dialog .note').last().innerText()), 'estimativa atualizada: 10 quadros');
+  await page.click('dialog button.pri');
+  await page.waitForFunction(() => S.layout.splash.w.some(w => w.t === 'seq' && w.frames === 10), null, { timeout: 30000 });
+  const seq = await page.evaluate(() => S.layout.splash.w.find(w => w.t === 'seq'));
+  ok(seq.anim.name === 'balanco' && seq.anim.fps === 10 && seq.w > 8 && seq.h > 8, 'animação GIF virou 10 quadros a 10 q/s: ' + JSON.stringify(seq.anim));
+  ok((await api(page, 'GET', '/api/files')).t.includes('balanco_09.bin'), 'quadros balanco_00..09.bin gravados no RevDash');
+  await page.waitForFunction(() => document.querySelector('#screen .w canvas'), null, { timeout: 5000 });
+  ok(true, 'a prévia da inicialização toca a animação');
   await page.screenshot({ path: OUT + '/04_inicializacao.png' });
   await page.click('#bSave');
-  await page.waitForFunction(() => /salvo e aplicado/i.test(document.querySelector('#msgs').innerText));
+  await page.waitForFunction(() => /salvo e aplicado/i.test(document.querySelector('#msgs').innerText), null, { timeout: 8000 });
   const lay3 = JSON.parse((await api(page, 'GET', '/api/layout')).t);
-  ok(lay3.layout.splash.left === 'file:img_teste.bin', 'inicialização usa a imagem enviada');
+  ok(lay3.layout.splash.w.some(w => w.t === 'text' && w.rot === 180) && lay3.layout.splash.w.some(w => w.t === 'seq' && w.anim.n === 10) && lay3.layout.splash.w.some(w => w.src === 'file:img_teste.bin'),
+     'o firmware aceitou e gravou a inicialização com imagem própria, texto girado e animação');
 
-  // --- sequência de animação: 3 imagens
+  // --- aba Animação RPM: sequência com 3 imagens
   await page.click('#tabs button:has-text("Animação RPM")');
   await page.selectOption('#animBox select >> nth=0', 'files');
-  const [fc2] = await Promise.all([page.waitForEvent('filechooser'), page.click('#animBox button:has-text("Enviar imagens")')]);
+  const [fc2] = await Promise.all([page.waitForEvent('filechooser'), page.click('#animBox button:has-text("Importar")')]);
   await fc2.setFiles([OUT + '/f1.png', OUT + '/f2.png', OUT + '/f3.png']);
-  await page.waitForFunction(() => S.files.filter(f => f.name.startsWith('anim_')).length === 3, null, { timeout: 15000 });
-  ok(await page.evaluate(() => curPage && S.layout.pages.flatMap(p => p.w).find(w => w.t === 'rpmanim').frames === 3), 'sequência de 3 quadros enviada');
+  await page.waitForSelector('dialog[open] button.pri');
+  await page.click('dialog button.pri');
+  await page.waitForFunction(() => S.layout.pages.flatMap(p => p.w).find(w => w.t === 'rpmanim').frames === 3 && S.files.filter(f => /^anim_0[0-2]\.bin$/.test(f.name)).length === 3, null, { timeout: 15000 });
+  ok(true, 'sequência de 3 quadros enviada');
+  ok(/Faixas válidas/.test(await page.locator('#animBox').innerText()), 'faixas de RPM geradas e válidas');
+  ok(await page.evaluate(() => { const w = S.layout.pages.flatMap(p => p.w).find(w => w.t === 'rpmanim'); return animFrameAt(w, 0) === 0 && animFrameAt(w, 9000) === 2; }), 'o teste de RPM escolhe o quadro certo (baixo = 1º, alto = último)');
+  await page.screenshot({ path: OUT + '/07_animacao_rpm.png' });
   await page.click('#bSave');
   await page.waitForFunction(() => /salvo e aplicado|Tema salvo/i.test(document.querySelector('#msgs').innerText), null, { timeout: 6000 });
   ok(true, 'tema com animação própria salvo');
@@ -106,8 +143,10 @@ const api = async (page, method, path, body) => page.evaluate(async ([m, p, b]) 
   });
   fs.writeFileSync(OUT + '/clipe.webm', Buffer.from(webm, 'base64'));
   await page.click('#tabs button:has-text("Animação RPM")');
-  const [fcv] = await Promise.all([page.waitForEvent('filechooser'), page.click('#animBox button:has-text("Importar vídeo")')]);
+  const [fcv] = await Promise.all([page.waitForEvent('filechooser'), page.click('#animBox button:has-text("Importar")')]);
   await fcv.setFiles(OUT + '/clipe.webm');
+  await page.waitForSelector('dialog[open] button.pri', { timeout: 15000 }).catch(async e => { console.log('MENSAGENS:', await page.locator('#msgs').innerText()); throw e; });
+  await page.click('dialog button.pri');
   await page.waitForFunction(() => S.layout.pages.flatMap(p => p.w).find(w => w.t === 'rpmanim').frames === 8 && S.files.filter(f => f.name.startsWith('anim_')).length === 8, null, { timeout: 30000 });
   const bnds = await page.evaluate(() => S.layout.pages.flatMap(p => p.w).find(w => w.t === 'rpmanim').anim.bounds);
   ok(bnds.length === 7 && bnds.every((b, i) => i === 0 || b > bnds[i - 1]), 'vídeo convertido em 8 quadros com fronteiras crescentes: ' + bnds.join(','));
@@ -122,7 +161,7 @@ const api = async (page, method, path, body) => page.evaluate(async ([m, p, b]) 
   const pkgPath = OUT + '/tema.revdash.json';
   await dl.saveAs(pkgPath);
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-  ok(pkg.format === 'revdash-theme' && Object.keys(pkg.files).includes('img_teste.bin'), 'pacote exportado com layout e imagens: ' + Object.keys(pkg.files).join(','));
+  ok(pkg.format === 'revdash-theme' && Object.keys(pkg.files).includes('img_teste.bin') && Object.keys(pkg.files).includes('balanco_09.bin'), 'pacote exportado com layout, imagens e quadros da animação: ' + Object.keys(pkg.files).join(','));
   ok(Object.keys(pkg).sort().join() === 'app,created,files,format,layout,version' && !/"(pin|mac|ssid|password|senha)"\s*:/i.test(JSON.stringify(pkg.layout)), 'pacote sem PIN/MAC/senha (só layout e imagens)');
   const [fc3] = await Promise.all([page.waitForEvent('filechooser'), page.click('#themesBox button:has-text("Importar")')]);
   await fc3.setFiles(pkgPath);
@@ -144,7 +183,7 @@ const api = async (page, method, path, body) => page.evaluate(async ([m, p, b]) 
   await page.click('#bDefault');
   await page.waitForFunction(() => S.layout && S.layout.name === 'RevDash padrão' && !S.layout.pages.some(p => p.w.some(w => w.item === 'obd.oil_temp')), null, { timeout: 6000 });
   const lay4 = JSON.parse((await api(page, 'GET', '/api/layout')).t);
-  ok(lay4.source === 'default' && lay4.layout.splash.left === 'builtin:honda', 'restaurar padrão volta ao tema embutido');
+  ok(lay4.source === 'default' && lay4.layout.splash.w.length === 2 && lay4.layout.splash.w[0].src === 'builtin:honda', 'restaurar padrão volta ao tema embutido');
 
   ok(errors.length === 0, 'sem erros de JavaScript na página' + (errors.length ? ': ' + errors.join(' | ') : ''));
   // --- sair
