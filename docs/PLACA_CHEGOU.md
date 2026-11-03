@@ -6,7 +6,7 @@ Faça nesta ordem. Cada etapa tem um critério de sucesso; **se falhar, pare e a
 ```bash
 pip install platformio
 git clone <seu repositório>   # ou use a pasta do projeto
-cd civic-dashboard
+cd RevDash
 ```
 Linux: adicione seu usuário ao grupo `dialout` (`sudo usermod -aG dialout $USER`, relogar). Windows/macOS: a placa costuma usar o conversor USB-serial **CH340** (às vezes CP2102); instale o driver se a porta não aparecer.
 

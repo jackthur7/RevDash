@@ -92,4 +92,30 @@ int generateScreenshots(const std::string& dir) {
   return fails ? 1 : 0;
 }
 
+// Grava quadros PNG (10 fps) de um roteiro de uso para montar um GIF (tools/make_gif.py).
+int recordTour(const std::string& dir) {
+  mkdir(dir.c_str(), 0755);
+  HeadlessRig r(Scenario::Drive);
+  struct Step { uint32_t t_ms; const int* xy; };
+  const Step steps[] = {{9000, kNavAnim}, {22000, kBack}, {24000, kNavDiag}, {29000, kBack}, {31000, kNavAdj}};
+  size_t next = 0;
+  int frame = 0;
+  for (uint32_t t = 0; t < 34000; t += 100) {
+    if (next < sizeof steps / sizeof steps[0] && t >= steps[next].t_ms) {
+      r.press(steps[next].xy[0], steps[next].xy[1]);
+      r.advance(80);
+      r.release();
+      r.advance(20);
+      ++next;
+    } else {
+      r.advance(100);
+    }
+    char name[64];
+    snprintf(name, sizeof name, "/f_%04d.png", frame++);
+    if (!r.savePng(dir + name, 1)) return 1;
+  }
+  printf("%d quadros em %s\n", frame, dir.c_str());
+  return 0;
+}
+
 }  // namespace sim

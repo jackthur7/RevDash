@@ -146,12 +146,12 @@ void App::buildBoot() {
 
   lv_obj_t* honda = lv_image_create(s);
   lv_image_set_src(honda, &img_boot_honda);
-  lv_obj_align(honda, LV_ALIGN_CENTER, -80, 0);
+  lv_obj_align(honda, LV_ALIGN_CENTER, theme::kSplashLeftX, theme::kSplashY);
   lv_obj_remove_flag(honda, LV_OBJ_FLAG_CLICKABLE);
 
   lv_obj_t* gengar = lv_image_create(s);
   lv_image_set_src(gengar, &img_boot_gengar);
-  lv_obj_align(gengar, LV_ALIGN_CENTER, 80, 0);
+  lv_obj_align(gengar, LV_ALIGN_CENTER, theme::kSplashRightX, theme::kSplashY);
   lv_obj_remove_flag(gengar, LV_OBJ_FLAG_CLICKABLE);
 }
 

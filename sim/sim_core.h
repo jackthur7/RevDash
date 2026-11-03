@@ -27,7 +27,7 @@ class FileSettingsStore : public civic::ISettingsStore {
 class SimCore {
  public:
   // settings_file vazio: configuracoes so em memoria.
-  SimCore(civic::Scenario scenario, const std::string& settings_file, uint32_t boot_ms = 2500);
+  SimCore(civic::Scenario scenario, const std::string& settings_file, uint32_t boot_ms = civic::theme::kSplashMs);
 
   // Cria o App (requer LVGL inicializado com display e entrada).
   void begin(uint32_t now_ms);

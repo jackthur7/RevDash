@@ -83,7 +83,7 @@ void finishCal() {
 }  // namespace
 
 void hwtestSetup() {
-  Serial.println(F("civic-dashboard HWTEST: cores / toque / calibracao"));
+  Serial.println(F("RevDash HWTEST: cores / toque / calibracao"));
   smartdisplay_init();
   lv_display_set_rotation(lv_display_get_default(), LV_DISPLAY_ROTATION_0);
   lv_tick_set_cb([]() -> uint32_t { return millis(); });

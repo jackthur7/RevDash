@@ -1,7 +1,7 @@
 # Build no PC: testes automatizados da logica (civic_core) e simulador desktop (LVGL + SDL2).
 # O firmware ESP32 NAO usa este arquivo: ele e compilado pelo PlatformIO (platformio.ini).
 cmake_minimum_required(VERSION 3.20)
-project(civic_dashboard LANGUAGES C CXX)
+project(revdash LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

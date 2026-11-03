@@ -21,6 +21,6 @@ include/secrets.h
 .vscode/
 .idea/
 .DS_Store
-/civic_sim_settings.txt
+/revdash_sim_settings.txt
 *.bundle
-civic-dashboard-*.zip
+revdash-*.zip

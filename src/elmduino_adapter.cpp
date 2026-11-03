@@ -19,7 +19,7 @@ void ElmduinoAdapter::startBluetooth() {
   // PIN legado (pareamento sem SSP): precisa ser definido antes de begin().
   if (pin_.length()) bt_.setPin(pin_.c_str(), (uint8_t)pin_.length());
   // Mestre (cliente SPP) e sem BLE: libera a memoria do controlador BLE.
-  bt_started_ = bt_.begin("CivicPainel", /*isMaster=*/true, /*disableBLE=*/true);
+  bt_started_ = bt_.begin("RevDash", /*isMaster=*/true, /*disableBLE=*/true);
   if (bt_started_ && !elm_.payload) {
     // Inicializa o ELMduino sem chamar begin(): ele tentaria initializeELM() (bloqueante).
     elm_.elm_port = &bt_;

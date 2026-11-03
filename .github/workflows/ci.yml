@@ -19,7 +19,7 @@ jobs:
       - name: Executar testes
         run: ctest --test-dir build --output-on-failure
       - name: Capturas do simulador (headless)
-        run: ./build/sim/civic_sim --shots build/screens
+        run: ./build/sim/revdash_sim --shots build/screens
       - uses: actions/upload-artifact@v4
         with:
           name: capturas-do-simulador

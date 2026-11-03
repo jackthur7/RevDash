@@ -1,4 +1,4 @@
-# civic-dashboard
+# RevDash
 
 Painel automotivo para um **Honda Civic Sport 2019 (2.0 Flex, manual)** em uma placa **ESP32-2432S028R** ("Cheap Yellow Display", tela TFT touch 2,8", 320 × 240 na horizontal). O ESP32 fala **direto com um ELM327 Bluetooth** (sem celular nem internet) e mostra RPM, temperatura, tensão, diagnóstico, uma animação guiada pelo RPM e um shift light.
 
@@ -11,11 +11,11 @@ Painel automotivo para um **Honda Civic Sport 2019 (2.0 Flex, manual)** em uma p
 | **REAL** (`pio run -e real`) | Firmware para o carro: ELM327 por Bluetooth Classic (SPP). **Nunca** inventa leituras ausentes. | `pio run -e real -t upload` |
 | **DEMO** (`pio run -e demo`) | Mesmo painel na placa, sem carro: veículo e ELM327 **simulados** (marcado "SIMULAÇÃO" na tela). | `pio run -e demo -t upload` |
 | **HWTEST** (`pio run -e hwtest`) | Teste de cores, toque e calibração de toque de 3 pontos. | `pio run -e hwtest -t upload` |
-| **Simulador desktop** | A **mesma interface LVGL** numa janela 320×240 (ampliável), mouse = toque. | `./build/sim/civic_sim` |
+| **Simulador desktop** | A **mesma interface LVGL** numa janela 320×240 (ampliável), mouse = toque. | `./build/sim/revdash_sim` |
 
 Telas: apresentação (**somente** logo Honda + Gengar, 2,5 s ou toque) → painel (RPM, água, tensão, conexão, brilho) → diagnóstico (valor, origem, idade e Hz de cada leitura, latências) → animação por RPM → ajustes (limite do shift light, aviso, brilho, reconectar). O aviso de troca aparece sobre qualquer página.
 
-Capturas (**do simulador**, 320×240 ampliadas 2×, geradas por `civic_sim --shots`): [`docs/screens/`](docs/screens/).
+Capturas (**do simulador**, 320×240 ampliadas 2×, geradas por `revdash_sim --shots`): [`docs/screens/`](docs/screens/).
 
 ## Instalação
 
@@ -35,8 +35,8 @@ pip install platformio            # firmware (baixa plataforma/toolchain do GitH
 ```bash
 cmake -S . -B build
 cmake --build build -j
-./build/sim/civic_sim                      # janela 3×; --zoom 2, --scenario idle, --boot-ms 6000
-./build/sim/civic_sim --list               # cenários e teclas
+./build/sim/revdash_sim                      # janela 3×; --zoom 2, --scenario idle, --boot-ms 6000
+./build/sim/revdash_sim --list               # cenários e teclas
 ```
 
 Na janela, o **mouse é o toque**. Teclas escolhem o cenário reproduzível (religa o conjunto simulado):
@@ -60,6 +60,13 @@ Na janela, o **mouse é o toque**. Teclas escolhem o cenário reproduzível (rel
 Apresentação inicial: ela termina por tempo (`--boot-ms`, padrão 2500) ou com um clique. As configurações (limite, brilho) podem persistir entre execuções com `--settings arquivo.txt`.
 
 > **O simulador não testa** Bluetooth, o touch resistivo físico, o ELM327 nem a ECU reais. Ele roda a mesma UI (`lib/civic_ui`) e a mesma lógica de aquisição (`lib/civic_core`), alimentadas por um emulador **em nível de texto** do ELM327 (`SimAdapter`) com valores plausíveis. Os tempos de resposta simulados (30–60 ms) são parâmetros do modelo, **não medidas**.
+
+## Ver como está (ao vivo)
+
+* **No seu computador (recomendado):** instale as dependências (seção Instalação) e rode `./build/sim/revdash_sim`. A janela mostra a interface real; o mouse é o toque; as teclas `1`–`=` trocam o cenário. Qualquer mudança em `theme.h`, `page_*.cpp` ou nas artes aparece ao recompilar (`cmake --build build -j`).
+* **Na placa:** `pio run -e demo -t upload` (sem carro) e `pio device monitor` para o console.
+* **Sem instalar nada:** `docs/screens/` tem capturas do simulador e `revdash_sim --record DIR` + `python tools/make_gif.py DIR saida.gif` gera um GIF de um roteiro de uso.
+* Uma janela em tempo real **não é possível** dentro da sessão em nuvem onde o projeto foi desenvolvido (sem tela acessível a você).
 
 ## Por que este simulador (e não outro)
 

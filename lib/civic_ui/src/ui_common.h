@@ -6,20 +6,12 @@
 #include <cstring>
 
 #include "civic_assets/assets.h"
+#include "civic_ui/theme.h"
 
 namespace civic {
 namespace ui {
 
-constexpr uint32_t kBg = 0x0B0E14;      // fundo escuro
-constexpr uint32_t kPanel = 0x161C28;   // cartoes
-constexpr uint32_t kPanelHi = 0x252F42; // botoes / trilhas
-constexpr uint32_t kText = 0xFFFFFF;
-constexpr uint32_t kDim = 0x9AA5B8;
-constexpr uint32_t kOk = 0x2ECC71;
-constexpr uint32_t kWarn = 0xFFB300;
-constexpr uint32_t kErr = 0xFF4538;
-constexpr uint32_t kInfo = 0x4DAAFF;
-constexpr uint32_t kAccent = 0x19D3F5;
+using namespace civic::theme;  // cores definidas em civic_ui/theme.h
 
 inline lv_color_t C(uint32_t hex) { return lv_color_hex(hex); }
 

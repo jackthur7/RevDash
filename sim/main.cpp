@@ -14,6 +14,7 @@
 
 namespace sim {
 int generateScreenshots(const std::string& dir);  // shots.cpp
+int recordTour(const std::string& dir);
 }
 
 namespace {
@@ -77,8 +78,8 @@ int keyWatch(void*, SDL_Event* ev) {
 
 void usage() {
   printf(
-      "uso: civic_sim [--scenario NOME] [--zoom N] [--settings ARQUIVO] [--boot-ms MS]\n"
-      "               [--shots DIR]  (gera capturas headless e sai)   [--list]\n\n"
+      "uso: revdash_sim [--scenario NOME] [--zoom N] [--settings ARQUIVO] [--boot-ms MS]\n"
+      "               [--shots DIR]  (gera capturas headless e sai)\n               [--record DIR] (quadros PNG de um roteiro, para GIF)   [--list]\n\n"
       "Teclas na janela (mouse = toque):\n");
   for (size_t i = 0; i < sizeof kKeys / sizeof kKeys[0]; ++i)
     printf("  %s  %-16s %s\n", kKeyLabels[i], civic::scenarioKey(kKeys[i].scenario), civic::scenarioName(kKeys[i].scenario));
@@ -90,8 +91,8 @@ void usage() {
 int main(int argc, char** argv) {
   civic::Scenario scenario = civic::Scenario::Drive;
   int zoom = 3;
-  uint32_t boot_ms = 2500;
-  std::string settings_file, shots_dir;
+  uint32_t boot_ms = civic::theme::kSplashMs;
+  std::string settings_file, shots_dir, record_dir;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     auto next = [&]() -> const char* { return i + 1 < argc ? argv[++i] : ""; };
@@ -105,6 +106,7 @@ int main(int argc, char** argv) {
     else if (a == "--settings") settings_file = next();
     else if (a == "--boot-ms") boot_ms = (uint32_t)std::atoi(next());
     else if (a == "--shots") shots_dir = next();
+    else if (a == "--record") record_dir = next();
     else if (a == "--shot-dir") g_shot_dir = next();
     else if (a == "--list" || a == "--help" || a == "-h") {
       usage();
@@ -116,13 +118,14 @@ int main(int argc, char** argv) {
     }
   }
   if (!shots_dir.empty()) return sim::generateScreenshots(shots_dir);
+  if (!record_dir.empty()) return sim::recordTour(record_dir);
   if (zoom < 1) zoom = 1;
 
   lv_init();
   lv_tick_set_cb(tickCb);
   lv_display_t* disp = lv_sdl_window_create(320, 240);
   lv_sdl_window_set_zoom(disp, (uint8_t)zoom);
-  lv_sdl_window_set_title(disp, "civic-dashboard - SIMULADOR (320x240)");
+  lv_sdl_window_set_title(disp, "RevDash - SIMULADOR (320x240)");
   lv_sdl_mouse_create();
 
   sim::SimCore core(scenario, settings_file, boot_ms);

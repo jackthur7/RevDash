@@ -8,6 +8,7 @@
 #include "civic/settings.h"
 #include "civic/shift_light.h"
 #include "civic/vehicle_store.h"
+#include "civic_ui/theme.h"
 
 namespace civic {
 
@@ -24,7 +25,7 @@ class App {
  public:
   // simulated: DEMO/simulador (mostra a indicacao SIMULACAO nas paginas funcionais).
   App(VehicleStore& store, SettingsManager& settings, const UiServices& svc, bool simulated,
-      uint32_t boot_ms = 2500);
+      uint32_t boot_ms = theme::kSplashMs);
 
   // Cria as telas e inicia a apresentacao. Chamar apos lv_init(), display e entrada de toque.
   void begin();

@@ -1,4 +1,4 @@
-// civic-dashboard - firmware do painel (ESP32-2432S028R).
+// RevDash - firmware do painel (ESP32-2432S028R).
 // Modos (um por ambiente do PlatformIO): REAL (ELM327 Bluetooth), DEMO (veiculo simulado) e HWTEST.
 #include <Arduino.h>
 #include <esp32_smartdisplay.h>
@@ -127,7 +127,7 @@ static void handleSerial() {
 
 void setup() {
   Serial.begin(115200);
-  Serial.printf("\ncivic-dashboard modo=%s\n", kModeName);
+  Serial.printf("\nRevDash modo=%s\n", kModeName);
 
   g_settings.load();  // brilho e limite salvos
   smartdisplay_init();
@@ -142,7 +142,7 @@ void setup() {
   svc.now_ms = uiNow;
   svc.set_backlight = uiBacklight;
   svc.request_reconnect = uiReconnect;
-  g_app = new civic::App(g_store, g_settings, svc, kSimulated, 2500);
+  g_app = new civic::App(g_store, g_settings, svc, kSimulated);
   g_app->begin();  // mostra Honda + Gengar; o brilho salvo e aplicado aqui
   lv_timer_handler();
   lv_timer_handler();

@@ -17,7 +17,7 @@ class HeadlessRig {
   static constexpr int kW = 320, kH = 240;
 
   explicit HeadlessRig(civic::Scenario s = civic::Scenario::Drive, const std::string& settings_file = "",
-                       uint32_t boot_ms = 2500);
+                       uint32_t boot_ms = civic::theme::kSplashMs);
   ~HeadlessRig();
   HeadlessRig(const HeadlessRig&) = delete;
   HeadlessRig& operator=(const HeadlessRig&) = delete;
