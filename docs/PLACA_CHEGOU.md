@@ -25,13 +25,30 @@ Faça nesta ordem. Cada etapa tem um critério de sucesso; **se falhar, pare e a
    ```
    Termina com `SUCCESS`. Se travar ou der erro, veja "Problemas comuns no macOS" abaixo.
 
-### Linux / Windows
+### Windows (PowerShell, passo a passo)
+1. Instale o **Git** ([git-scm.com](https://git-scm.com/download/win)) e o **Python 3.11 ou 3.12** ([python.org](https://www.python.org/downloads/), marque **"Add python.exe to PATH"** no instalador). Feche e abra o PowerShell.
+2. Instale o PlatformIO e baixe o projeto:
+   ```powershell
+   python -m pip install -U platformio
+   git clone https://github.com/jackthur7/RevDash.git
+   cd RevDash
+   pio --version
+   ```
+   Se `pio` não for reconhecido: `python -m platformio --version` (e use `python -m platformio` no lugar de `pio` nos comandos).
+3. **Driver da porta USB.** Abra o *Gerenciador de Dispositivos* → *Portas (COM e LPT)* com a placa ligada. Deve aparecer algo como `USB-SERIAL CH340 (COM5)`. Se aparecer como dispositivo desconhecido, instale o driver **CH340** (WCH) ou **CP210x** (Silicon Labs) e reconecte. Anote o número da `COM`.
+4. Compile e grave o teste de hardware (primeira vez: 10–20 min de download):
+   ```powershell
+   pio run -e hwtest -t upload --upload-port COM5
+   ```
+   (troque `COM5` pela sua porta). Se ficar em `Connecting...`, segure **BOOT**, toque em **RST** e solte o BOOT quando começar a gravar.
+5. Siga a partir do passo 3 abaixo (tela de cores/toque). O Windows precisa de um **cabo de dados**; o Gerenciador de Dispositivos é o jeito mais rápido de saber se a placa foi detectada.
+
+### Linux
 ```bash
 pip install platformio
-git clone <seu repositório>   # ou use a pasta do projeto
-cd RevDash
+git clone https://github.com/jackthur7/RevDash.git && cd RevDash
 ```
-Linux: adicione seu usuário ao grupo `dialout` (`sudo usermod -aG dialout $USER`, relogar). Windows: a placa costuma usar o conversor USB-serial **CH340** (às vezes CP2102); instale o driver se a porta não aparecer.
+Adicione seu usuário ao grupo `dialout` (`sudo usermod -aG dialout $USER`, relogar).
 
 ### Problemas comuns no macOS
 | Sintoma | O que fazer |
