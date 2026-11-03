@@ -3,26 +3,61 @@
 Faça nesta ordem. Cada etapa tem um critério de sucesso; **se falhar, pare e anote** (isso vira dado para ajustar o projeto).
 
 ## 0. Preparar o computador (uma vez)
+
+### macOS (passo a passo)
+1. **Ferramentas de linha de comando da Apple** (trazem o `git`, necessário porque o PlatformIO baixa pacotes direto do GitHub):
+   ```bash
+   xcode-select --install
+   ```
+2. **Instalar o PlatformIO.** Qualquer um dos caminhos abaixo serve; o importante é o comando `pio` funcionar. Teste com `pio --version`.
+   * Se você já instalou pelo `npm` e o `pio --version` responde, **está ok, siga para o passo 3** (não precisa reinstalar).
+   * Alternativa recomendada, com o Homebrew ([brew.sh](https://brew.sh)): `brew install platformio`
+   * Se `pio` der "command not found" depois de instalar: feche e abra o Terminal; se ainda assim não achar, use o caminho completo (`~/.platformio/penv/bin/pio`) ou adicione ao PATH: `echo 'export PATH="$HOME/.platformio/penv/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc`
+3. **Baixar o projeto:**
+   ```bash
+   git clone https://github.com/jackthur7/RevDash.git
+   cd RevDash
+   ```
+   (o repositório é privado: o `git clone` pede login do GitHub — use um *Personal Access Token* no lugar da senha, ou `gh auth login` se tiver o GitHub CLI. Se a pasta `RevDash` já existir, só entre nela com `cd RevDash` e rode `git pull`.)
+4. **Testar a compilação, ainda sem a placa** (a primeira vez baixa ~1 GB de ferramentas do ESP32 e leva **10 a 20 minutos**; é normal parecer parado):
+   ```bash
+   pio run -e hwtest
+   ```
+   Termina com `SUCCESS`. Se travar ou der erro, veja "Problemas comuns no macOS" abaixo.
+
+### Linux / Windows
 ```bash
 pip install platformio
 git clone <seu repositório>   # ou use a pasta do projeto
 cd RevDash
 ```
-Linux: adicione seu usuário ao grupo `dialout` (`sudo usermod -aG dialout $USER`, relogar). Windows/macOS: a placa costuma usar o conversor USB-serial **CH340** (às vezes CP2102); instale o driver se a porta não aparecer.
+Linux: adicione seu usuário ao grupo `dialout` (`sudo usermod -aG dialout $USER`, relogar). Windows: a placa costuma usar o conversor USB-serial **CH340** (às vezes CP2102); instale o driver se a porta não aparecer.
+
+### Problemas comuns no macOS
+| Sintoma | O que fazer |
+|---|---|
+| `pio: command not found` | Reabra o Terminal; senão adicione `~/.platformio/penv/bin` ao PATH (passo 2). |
+| `SSL: CERTIFICATE_VERIFY_FAILED` ao baixar pacotes | Python do python.org sem certificados: rode `/Applications/Python\ 3.*/Install\ Certificates.command`. Com Homebrew: `brew reinstall python` e depois `pip3 install -U certifi`. |
+| `git: command not found` / erro ao clonar dependência | Faça o passo 1 (`xcode-select --install`). |
+| `Error: Could not find the package ... platform-espressif32` ou falha ao baixar o *platform* | Precisa de internet livre até `github.com` (VPN/proxy corporativo bloqueia). Tente de novo: `pio run -e hwtest`. Para recomeçar limpo: `rm -rf ~/.platformio/platforms ~/.platformio/packages` e rode de novo. |
+| Falha com `tool-scons` ou `Package ... not found in registry` | Atualize o núcleo: `pio upgrade` (ou `brew upgrade platformio`) e rode de novo. Se persistir, copie o final da mensagem de erro e me mande. |
+| Chip Apple Silicon (M1/M2/M3) avisando sobre Rosetta | Não é necessário; as ferramentas têm versão `arm64`. Se algum binário reclamar: `softwareupdate --install-rosetta --agree-to-license`. |
+| Porta USB não aparece (passo 1 abaixo) | Troque o cabo (precisa ser de **dados**); macOS recentes já reconhecem os conversores CP210x/CH340 — se não aparecer em `ls /dev/cu.*`, instale o driver CH34x (fabricante WCH) ou CP210x (Silicon Labs) e **reinicie**. |
+| Erro de permissão ao gravar | Feche outros programas que usem a porta (Arduino IDE, monitor serial aberto). |
 
 ## 1. Conexão USB e identificação da porta
 Conecte a placa por USB (use um cabo **de dados**, não só de carga). Depois:
 ```bash
 pio device list
 ```
-Procure `/dev/ttyUSB0` (Linux), `/dev/cu.usbserial-*` (macOS) ou `COMx` (Windows). Se não aparecer: outro cabo/porta, driver.
+Procure `/dev/ttyUSB0` (Linux), `/dev/cu.usbserial-*` ou `/dev/cu.wchusbserial*` (macOS; também dá para ver com `ls /dev/cu.*`) ou `COMx` (Windows). Se não aparecer: outro cabo/porta, driver.
 
 ## 2. Descobrir a variante da placa
 A ESP32-2432S028R existe em 3 variantes (veja a tabela no README): `real` (1 USB micro, ILI9341), `-v2` (USB-C, ILI9341 com init diferente), `-v3` (USB-C + micro USB, ST7789, caixa marcada "7789"). A pista final é o **teste de display** abaixo: se as cores saírem trocadas/invertidas, o espelhamento estiver errado ou a tela ficar branca, troque de variante e regrave.
 
 ## 3. Gravar o teste de hardware (cores, toque, calibração)
 ```bash
-pio run -e hwtest -t upload --upload-port <PORTA>      # variantes: hwtest-v2, hwtest-v3
+pio run -e hwtest -t upload --upload-port <PORTA>      # macOS ex.: --upload-port /dev/cu.usbserial-1410 ; variantes: hwtest-v2, hwtest-v3
 pio device monitor -b 115200
 ```
 Se a gravação ficar em `Connecting...`: segure o botão **BOOT** da placa, aperte **RST**/reconecte o USB e solte o BOOT quando começar a gravar.
