@@ -30,6 +30,20 @@ sudo apt install build-essential cmake libsdl2-dev python3-pip
 pip install platformio            # firmware (baixa plataforma/toolchain do GitHub na 1ª compilação)
 ```
 
+## Abrir o simulador na sua máquina (início rápido)
+
+**Linux, macOS ou Windows com WSL2** — um comando (instala dependências, compila e abre a janela):
+
+```bash
+git clone https://github.com/jackthur7/RevDash.git && cd RevDash
+tools/run_sim.sh                  # opções: --zoom 2  --scenario sweep  --boot-ms 6000
+```
+
+* A 1ª compilação baixa o LVGL e leva alguns minutos; as seguintes abrem na hora.
+* **Windows:** instale o WSL2 (`wsl --install` num PowerShell como administrador, reinicie, abra o Ubuntu) e rode os comandos acima dentro dele. No Windows 11 (WSLg) a janela aparece normalmente; no Windows 10 é preciso um servidor X (ex.: VcXsrv).
+* **macOS:** precisa do [Homebrew](https://brew.sh); o script faz `brew install cmake sdl2`.
+* Verificado: o script em Linux (clone limpo). macOS e WSL2 **não foram testados**.
+
 ## Simular (sem a placa)
 
 ```bash
