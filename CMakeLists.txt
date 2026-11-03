@@ -14,6 +14,9 @@ option(CIVIC_BUILD_TESTS "Compila os testes unitarios" ON)
 option(CIVIC_BUILD_SIM "Compila o simulador desktop (requer SDL2)" ON)
 
 include(FetchContent)
+# Dependencias de terceiros (doctest, LVGL) declaram cmake_minimum_required antigo: o aviso de
+# depreciacao nao e nosso e so polui a saida. Suprimido apenas durante o download/configuracao delas.
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 
 # ---- Logica independente de hardware -------------------------------------------------
 file(GLOB CIVIC_CORE_SRC CONFIGURE_DEPENDS lib/civic_core/src/*.cpp)
@@ -27,7 +30,10 @@ if(CIVIC_BUILD_TESTS)
     GIT_REPOSITORY https://github.com/doctest/doctest.git
     GIT_TAG v2.4.12
     GIT_SHALLOW TRUE)
+  set(_civic_warn ${CMAKE_WARN_DEPRECATED})
+  set(CMAKE_WARN_DEPRECATED FALSE)
   FetchContent_MakeAvailable(doctest)
+  set(CMAKE_WARN_DEPRECATED ${_civic_warn})
   add_subdirectory(test)
 endif()
 

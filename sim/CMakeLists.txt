@@ -10,7 +10,10 @@ FetchContent_Declare(lvgl
   GIT_REPOSITORY https://github.com/lvgl/lvgl.git
   GIT_TAG v9.2.2
   GIT_SHALLOW TRUE)
+set(_civic_warn ${CMAKE_WARN_DEPRECATED})
+set(CMAKE_WARN_DEPRECATED FALSE)
 FetchContent_MakeAvailable(lvgl)
+set(CMAKE_WARN_DEPRECATED ${_civic_warn})
 target_compile_definitions(lvgl PUBLIC CIVIC_SIM=1)
 target_link_libraries(lvgl PUBLIC SDL2::SDL2 m)
 
