@@ -1,0 +1,8 @@
+{
+  "name": "civic_assets",
+  "version": "0.1.0",
+  "description": "Fontes (com acentos) e imagens do painel, geradas por tools/build_fonts.sh e tools/build_assets.py.",
+  "build": { "srcDir": "src", "includeDir": "include" },
+  "frameworks": "*",
+  "platforms": "*"
+}

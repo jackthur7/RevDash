@@ -1,0 +1,8 @@
+{
+  "name": "civic_ui",
+  "version": "0.1.0",
+  "description": "Paginas LVGL do painel, compartilhadas pelo firmware (ESP32) e pelo simulador desktop.",
+  "build": { "srcDir": "src", "includeDir": "include" },
+  "frameworks": "*",
+  "platforms": "*"
+}
