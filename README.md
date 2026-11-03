@@ -1,0 +1,180 @@
+# civic-dashboard
+
+Painel automotivo para um **Honda Civic Sport 2019 (2.0 Flex, manual)** em uma placa **ESP32-2432S028R** ("Cheap Yellow Display", tela TFT touch 2,8", 320 × 240 na horizontal). O ESP32 fala **direto com um ELM327 Bluetooth** (sem celular nem internet) e mostra RPM, temperatura, tensão, diagnóstico, uma animação guiada pelo RPM e um shift light.
+
+> **Estado honesto:** tudo aqui foi **compilado e testado no computador** (testes automatizados + simulador). **Nada foi testado na placa nem no carro** — a placa ainda não tinha chegado. Compilar e simular **não provam** que o painel funciona no carro. Veja [`docs/PENDENCIAS.md`](docs/PENDENCIAS.md) para a lista do que só o hardware pode confirmar e [`docs/PLACA_CHEGOU.md`](docs/PLACA_CHEGOU.md) para o roteiro do primeiro dia.
+
+## O que existe
+
+| Modo | Para quê | Comando |
+|---|---|---|
+| **REAL** (`pio run -e real`) | Firmware para o carro: ELM327 por Bluetooth Classic (SPP). **Nunca** inventa leituras ausentes. | `pio run -e real -t upload` |
+| **DEMO** (`pio run -e demo`) | Mesmo painel na placa, sem carro: veículo e ELM327 **simulados** (marcado "SIMULAÇÃO" na tela). | `pio run -e demo -t upload` |
+| **HWTEST** (`pio run -e hwtest`) | Teste de cores, toque e calibração de toque de 3 pontos. | `pio run -e hwtest -t upload` |
+| **Simulador desktop** | A **mesma interface LVGL** numa janela 320×240 (ampliável), mouse = toque. | `./build/sim/civic_sim` |
+
+Telas: apresentação (**somente** logo Honda + Gengar, 2,5 s ou toque) → painel (RPM, água, tensão, conexão, brilho) → diagnóstico (valor, origem, idade e Hz de cada leitura, latências) → animação por RPM → ajustes (limite do shift light, aviso, brilho, reconectar). O aviso de troca aparece sobre qualquer página.
+
+Capturas (**do simulador**, 320×240 ampliadas 2×, geradas por `civic_sim --shots`): [`docs/screens/`](docs/screens/).
+
+## Instalação
+
+Requisitos: Python 3.9+, Git, CMake ≥ 3.20, compilador C/C++ e SDL2 (só para o simulador/testes).
+
+```bash
+# Linux (Debian/Ubuntu)
+sudo apt install build-essential cmake libsdl2-dev python3-pip
+# macOS:   brew install cmake sdl2
+# Windows: use WSL2 (Ubuntu) para o simulador; o PlatformIO funciona nativamente.
+
+pip install platformio            # firmware (baixa plataforma/toolchain do GitHub na 1ª compilação)
+```
+
+## Simular (sem a placa)
+
+```bash
+cmake -S . -B build
+cmake --build build -j
+./build/sim/civic_sim                      # janela 3×; --zoom 2, --scenario idle, --boot-ms 6000
+./build/sim/civic_sim --list               # cenários e teclas
+```
+
+Na janela, o **mouse é o toque**. Teclas escolhem o cenário reproduzível (religa o conjunto simulado):
+
+| Tecla | Cenário | O que exercita |
+|---|---|---|
+| `1` | `drive` | ciclo de uso: marcha lenta → aceleração → retorno (padrão) |
+| `2` | `idle` | marcha lenta estável |
+| `3` | `sweep` | RPM sobe e desce (animação avança e retorna) |
+| `4` | `osc-shift` | oscilação ±150 rpm no limite do shift light (histerese) |
+| `5` | `osc-frames` | oscilação ±80 rpm em cada fronteira de quadro (histerese) |
+| `6` | `rpm-zero` | RPM válido = 0 (motor desligado, ECU respondendo) |
+| `7` | `ecu-dropout` | ECU responde NO DATA por 9 s: dado antigo, estado neutro |
+| `8` | `adapter-stall` | adaptador mudo: timeouts, enlace derrubado, reconexão |
+| `9` | `adapter-no-ecu` | adaptador conectado, ECU sem resposta |
+| `0` | `reconnect` | Bluetooth cai por 8 s e volta |
+| `-` | `unsupported` | MAP/IAT/relação comandada não suportados |
+| `=` | `all-params` | ECU suporta lambda wideband e sonda estreita |
+| `p` / `q` | captura PNG / sair | |
+
+Apresentação inicial: ela termina por tempo (`--boot-ms`, padrão 2500) ou com um clique. As configurações (limite, brilho) podem persistir entre execuções com `--settings arquivo.txt`.
+
+> **O simulador não testa** Bluetooth, o touch resistivo físico, o ELM327 nem a ECU reais. Ele roda a mesma UI (`lib/civic_ui`) e a mesma lógica de aquisição (`lib/civic_core`), alimentadas por um emulador **em nível de texto** do ELM327 (`SimAdapter`) com valores plausíveis. Os tempos de resposta simulados (30–60 ms) são parâmetros do modelo, **não medidas**.
+
+## Testes
+
+```bash
+ctest --test-dir build --output-on-failure      # roda os dois executáveis abaixo
+./build/test/civic_tests                         # lógica (codec, escalonador, sessão, shift light, quadros, boot, configurações)
+./build/sim/civic_ui_tests                       # interface real em framebuffer com tempo virtual
+```
+
+* **Lógica (`test/`)**: parser/codec do ELM327 (respostas válidas, incompletas e inválidas, NO DATA, UNABLE TO CONNECT, AT RV), decodificação dos PIDs, qualidade da leitura (zero válido × sem dado × não suportado × antigo, estouro do `millis`), escalonador (prioridade do RPM, períodos, recuo), política de reconexão, sessão completa contra o emulador (todos os cenários, uma consulta pendente por vez, frequência e latência medidas), shift light, seletor de quadros, apresentação, persistência.
+* **Interface (`sim/ui_tests/`)**: apresentação só com 2 imagens e sem texto; encerra por tempo/toque; toque consumido (não aciona o botão de baixo); não repete em reconexões; valores do painel; dado antigo não aparece como atual; "SIMULAÇÃO" nas páginas funcionais; aviso de troca sobre a página animada sem capturar toque; histerese do shift light e dos quadros; estado neutro; persistência só quando muda.
+
+Não há teste da biblioteca ELMduino (usada como está). O parser próprio (`lib/civic_core/src/obd_codec.cpp`) é totalmente testado.
+
+## Compilar, gravar e monitorar a placa
+
+```bash
+pio run -e real            # firmware REAL     (também: demo, hwtest)
+pio run -e real -t upload  # grava (detecta a porta; ou --upload-port /dev/ttyUSB0 | COM5)
+pio device list            # descobrir a porta serial
+pio device monitor -b 115200
+```
+
+Comandos no monitor serial (digite e Enter): `status` (link, leituras com idade, latências, heap livre/mínimo, pilha da tarefa OBD), `reconnect`, `scan` (REAL: lista dispositivos Bluetooth Classic com nome/MAC), `scenario <nome>` (DEMO).
+
+**Variantes da placa** (confirme a sua — veja [`docs/PLACA_CHEGOU.md`](docs/PLACA_CHEGOU.md)):
+
+| Ambientes | Placa | Controlador do display |
+|---|---|---|
+| `real`, `demo`, `hwtest` | `esp32-2432S028R` (1 USB micro) | ILI9341 |
+| `real-v2`, `demo-v2`, `hwtest-v2` | `esp32-2432S028Rv2` (USB-C, init diferente) | ILI9341 |
+| `real-v3`, `demo-v3`, `hwtest-v3` | `esp32-2432S028Rv3` (USB-C + micro USB, "7789") | ST7789 |
+
+Em todas: touch **XPT2046** (SPI), ESP32-WROOM-32 com 4 MB de flash, **sem PSRAM** (não é usada). Pinagem (das definições da placa em `boards/`): display SCLK 14, MOSI 13, MISO 12, DC 2, CS 15, backlight 21 (PWM); touch CLK 25, MOSI 32, MISO 39, CS 33, IRQ 36. O painel nativo é 240×320 (retrato); o firmware gira 90° para 320×240 (`CIVIC_ROTATION` em `include/civic_config.h`; use `LV_DISPLAY_ROTATION_270` se a imagem ficar de cabeça para baixo).
+
+### Configurar o adaptador ELM327
+
+O MAC, nome, PIN e subtipo Bluetooth do seu adaptador **ainda não foram identificados**.
+
+1. `pio run -e real -t upload` e abra o monitor; digite `scan` (adaptador ligado na porta OBD, ignição ligada).
+2. `cp include/secrets.example.h include/secrets.h` e preencha `CIVIC_ELM_MAC` (preferível) ou `CIVIC_ELM_NAME`, e `CIVIC_ELM_PIN` (clones usam `1234` ou `0000`). `include/secrets.h` **não é versionado**.
+3. Regrave. O painel conecta sozinho e reconecta com intervalo (4 s → 8 s → 15 s).
+
+O firmware usa **Bluetooth Classic SPP** (`BluetoothSerial`, PIN legado via `setPin`, sem SSP). Adaptadores **BLE-only** não são suportados nesta versão.
+
+## Substituir as artes
+
+Tudo vem de PNGs em `assets/` convertidos para imagens LVGL **na flash** (nenhum quadro é descomprimido na RAM; só o quadro atual é referenciado):
+
+```bash
+pip install Pillow pypng lz4
+python tools/make_placeholders.py   # (opcional) regenera os PLACEHOLDERS provisórios
+python tools/build_assets.py        # PNG -> lib/civic_assets/src/images/*.c  (use após trocar os PNGs)
+```
+
+| Arquivo | Formato |
+|---|---|
+| `assets/boot/honda.png`, `assets/boot/gengar.png` | PNG com transparência, ≤ ~150 px de largura cada (ficam lado a lado em 320×240) |
+| `assets/rpm_frames/frame_00.png … frame_NN.png` | PNG opaco **150×170** com fundo `#0B0E14`, em ordem crescente de rotação (RGB565: 51 kB cada) |
+
+**Honda e Gengar atuais são placeholders** (um "H" geométrico e uma silhueta roxa genérica): coloque as artes finais. Os quadros atuais são figuras-palito demonstrativas com o número do quadro desenhado. As **faixas de RPM** ficam em `lib/civic_ui/include/civic_ui/anim_config.h` (`kAnimBounds`: N quadros → N−1 fronteiras, crescentes; `kAnimHysteresisRpm`). Os testes verificam essa coerência. Para fontes: `tools/build_fonts.sh` (Montserrat, SIL OFL, Latin-1 completo — acentos do português).
+
+## Arquitetura
+
+```
+lib/civic_core/    lógica pura C++17 (sem Arduino/LVGL): reading, params, obd_codec, poll_scheduler,
+                   obd_session (máquina de estados), sim_adapter (ELM327+veículo simulados), shift_light,
+                   frame_selector, boot_sequence, settings, vehicle_store          -> testada no PC
+lib/civic_ui/      páginas LVGL (boot, painel, diagnóstico, animação, ajustes, aviso de troca) -> firmware E simulador
+lib/civic_assets/  fontes e imagens geradas (flash)
+lib/esp32_smartdisplay/  driver do display/touch/backlight (vendorizado, com patches — veja VENDORED.md)
+src/               só o que é de hardware: main, ElmduinoAdapter (BluetoothSerial + ELMduino), NVS, HWTEST
+sim/               simulador SDL, plataforma headless (tempo virtual) e testes de UI
+```
+
+* **Aquisição independente da tela:** no firmware a `ObdSession` roda em uma tarefa FreeRTOS própria (núcleo 0, junto da pilha Bluetooth); o LVGL roda no `loop()` (núcleo 1). O estado compartilhado é um `VehicleStore` (mutex) lido por cópia. Desenhar a animação não atrasa as consultas.
+* **Consultas:** uma pendente por vez; RPM nunca fica atrás de mais de uma consulta lenta; os demais por período (água 2 s, MAP/velocidade 0,6 s, tensão da ECU 2 s, AT RV 3 s…), com recuo após falhas; timeout por consulta; 3 timeouts seguidos derrubam o enlace e reconectam. PIDs suportados vêm de `01 00/20/40`; só estes são consultados.
+* **Estados:** `Desconectado` → `Conectando` → `Adaptador sem ECU` (AT OK, ECU não responde) → `ECU comunicando`. Sem comunicação, valores viram "dado antigo" (diagnóstico mostra o último valor em âmbar com a idade; painel mostra `--`). Zero válido (RPM 0) é diferente de sem dado.
+* **Tensão:** `01 42` (informada pela ECU) e `AT RV` (medida pelo adaptador) são leituras **separadas**; o painel prefere a da ECU e mostra a origem no título; não se presume precisão sem comparar com multímetro.
+* **Lambda:** PID `01 24` = lambda **medida** (wideband, bytes A-B) e tensão da sonda (C-D); `01 44` = relação **comandada** (não é medida); `01 14` = tensão da sonda **estreita** B1S1. São linhas distintas no diagnóstico; nenhuma é convertida em AFR (flex: não se assume gasolina pura). Se não houver suporte, aparece `N/SUP.` e o painel segue normalmente. Lambda **ainda não foi demonstrada** neste carro.
+* **Segurança do escopo:** só consultas do modo 01 e comandos AT de configuração (`ATZ ATE0 ATL0 ATS0 ATH0 ATAT1 ATSP0 ATRV`). Sem apagar falhas, remapear ou acionar componentes. Sem Spotify, GPS, marcha estimada, datalogger, OTA ou nuvem.
+* **Configurações:** NVS, gravadas **somente quando mudam** (e 1,5 s após o último toque).
+
+### Bibliotecas avaliadas
+
+* **esp32-smartdisplay 2.1.1** (LVGL 9.2.2 + drivers CYD): **usada, vendorizada** em `lib/esp32_smartdisplay` porque (a) pede `lvgl/lvgl` ao registro do PlatformIO e (b) não compila no ESP-IDF 5.5 sem 4 ajustes pequenos (documentados em `VENDORED.md`). **A integração com o IDF 5.5 não foi validada em hardware.**
+* **platformio-espressif32-sunton**: só as 3 definições de placa da 2432S028R, no commit fixado pela biblioteca (`boards/`).
+* **ELMduino 3.4.1**: usada **só para o transporte** (`sendCommand`/`get_response` não bloqueantes e remontagem de respostas multilinha). `begin()/initializeELM()` não são usados (bloqueiam até 30 s com `delay()`), e o retorno de `batteryVoltage()` é 0,0 em caso de falha (confunde zero com indisponível); a sequência de init, o parser e a decodificação dos PIDs são próprios e testados.
+* **Plataforma:** pioarduino 55.03.312 (Arduino-ESP32 3.3.12, IDF 5.5) por commit — todos os pacotes vêm de releases do GitHub (a plataforma oficial 6.x/Arduino 2.0 exige o registro do PlatformIO para o toolchain). `BluetoothSerial` emite um aviso de *deprecated* (sairá do padrão no Arduino 4.0).
+* **Versões fixadas:** LVGL `v9.2.2`, ELMduino `3.4.1`, doctest `v2.4.12`, `lv_font_conv@1.5.3`, `LVGLImage.py` v9.2.2.
+
+## Tamanho do firmware e memória (do **build**, não de medição em execução)
+
+| Env | Flash usada | App partition | RAM estática (`.data`+`.bss`) |
+|---|---|---|---|
+| `real` | 1 871 111 B (1,78 MiB) | 44,6 % de 4 063 232 B | 44 860 B (13,7 % dos 327 680 B reportados) |
+| `demo` | 1 086 039 B | 25,9 % | 25 164 B |
+| `hwtest` | 546 619 B | 13,0 % | 24 372 B |
+
+`partitions.csv`: app 0x3E0000 (sem OTA nesta versão), NVS, coredump. No `real`, **IRAM em 91,3 %** (119 635 de 131 072 B; folga de ~11 kB). Heap livre/mínimo em execução com Bluetooth ativo, fragmentação e pilha da tarefa OBD **não foram medidos** (comando `status` mostra isso na placa).
+
+## Latência ELM327 ↔ ESP32
+
+O firmware mede e mostra no diagnóstico e no comando `status`:
+
+* **Latência do adaptador** = ida e volta do `AT RV` (ESP32 → Bluetooth → ELM327 → ESP32, **sem ECU**): isola o enlace.
+* **Latência da ECU** = ida e volta de uma consulta de PID (enlace + CAN + ECU). A diferença entre as duas é o custo da ECU/CAN.
+* **Frequência efetiva** por leitura (Hz, média móvel do intervalo entre amostras recebidas) e consultas/s totais — não confundir com a taxa de desenho da tela.
+
+Método: rodar `real` conectado ao carro, esperar 60 s e anotar `status`. **Valores reais: a medir** (o simulador usa 30–60 ms como parâmetro do modelo; não é medição).
+
+## Iniciar junto com a chave
+
+O painel liga quando recebe 5 V. Se o carregador automotivo é alimentado **pós-chave/acessório**, ele liga junto com a chave; se for permanente, o painel liga ao ser conectado e fica ligado. **Quedas de tensão durante a partida (motor de arranque) podem reiniciar a placa**: a apresentação reaparece e a conexão recomeça. Isso depende do carregador e do ponto de alimentação e **precisa ser verificado no carro**.
+
+## Licenças
+
+Código do projeto: sem licença definida (defina antes de publicar). Terceiros: LVGL e esp32-smartdisplay (MIT), ELMduino (MIT), Montserrat (SIL OFL), doctest (MIT), arduino-esp32/pioarduino (LGPL/Apache).

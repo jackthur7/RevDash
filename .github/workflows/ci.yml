@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  testes:
+    name: Testes (logica + interface headless)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencias do simulador
+        run: sudo apt-get update && sudo apt-get install -y cmake libsdl2-dev
+      - name: Compilar
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j"$(nproc)"
+      - name: Executar testes
+        run: ctest --test-dir build --output-on-failure
+      - name: Capturas do simulador (headless)
+        run: ./build/sim/civic_sim --shots build/screens
+      - uses: actions/upload-artifact@v4
+        with:
+          name: capturas-do-simulador
+          path: build/screens/*.png
+
+  firmware:
+    name: Firmware ${{ matrix.env }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [real, demo, hwtest, real-v2, real-v3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            ~/.cache/pip
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+          restore-keys: pio-${{ runner.os }}-
+      - name: Instalar PlatformIO
+        run: python -m pip install -U platformio
+      - name: Compilar ${{ matrix.env }}
+        run: pio run -e ${{ matrix.env }}
