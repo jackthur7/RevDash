@@ -61,6 +61,11 @@ Apresentação inicial: ela termina por tempo (`--boot-ms`, padrão 2500) ou com
 
 > **O simulador não testa** Bluetooth, o touch resistivo físico, o ELM327 nem a ECU reais. Ele roda a mesma UI (`lib/civic_ui`) e a mesma lógica de aquisição (`lib/civic_core`), alimentadas por um emulador **em nível de texto** do ELM327 (`SimAdapter`) com valores plausíveis. Os tempos de resposta simulados (30–60 ms) são parâmetros do modelo, **não medidas**.
 
+## Por que este simulador (e não outro)
+
+* **LVGL + SDL2 (escolhido, verificado):** o LVGL 9.2.2 traz o driver `lv_sdl` (janela + mouse). Foi compilado e executado aqui (inclusive sob Xvfb, com clique do mouse pulando a apresentação). Executa a interface **real** com o mesmo `lv_conf.h` do firmware. Também há a plataforma *headless* com tempo virtual (testes e capturas reproduzíveis).
+* **Wokwi:** **não avaliado** — os sites de documentação (wokwi.com / docs.wokwi.com e a página do simulador LVGL) não estavam acessíveis no ambiente em que o projeto foi desenvolvido, então não foi possível verificar o suporte atual a ESP32-2432S028R, XPT2046 ou Bluetooth. Só vale usá-lo se trouxer uma validação adicional concreta; não afirmamos que simule Bluetooth, touch físico ou ELM327.
+
 ## Testes
 
 ```bash
