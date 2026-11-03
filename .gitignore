@@ -22,3 +22,5 @@ include/secrets.h
 .idea/
 .DS_Store
 /civic_sim_settings.txt
+*.bundle
+civic-dashboard-*.zip
