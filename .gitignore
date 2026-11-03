@@ -1,0 +1,24 @@
+# Builds e dependencias geradas
+.pio/
+build/
+build-*/
+*.o
+*.a
+*.elf
+*.bin
+compile_commands.json
+__pycache__/
+*.pyc
+tools/.cache/
+
+# Arquivos locais e credenciais (NUNCA versionar dados pessoais do adaptador)
+include/secrets.h
+*.local
+.env
+.env.*
+*.pem
+*.key
+.vscode/
+.idea/
+.DS_Store
+/civic_sim_settings.txt
