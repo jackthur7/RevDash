@@ -179,6 +179,29 @@ const api = async (page, method, path, body) => page.evaluate(async ([m, p, b]) 
   ok(await page.locator('dialog button.pri').isDisabled(), 'pacote de versão mais nova não pode ser importado');
   await page.click('dialog button:has-text("Cancelar")');
 
+  // --- navegador SEM ImageDecoder (Safari/Firefox): o GIF é lido pelo decodificador próprio; arquivo inválido mostra o motivo
+  fs.writeFileSync(OUT + '/falso.mp4', 'isto nao e um video');
+  const pg2 = await ctx.newPage();
+  await pg2.addInitScript(() => { delete window.ImageDecoder; });
+  await pg2.goto(BASE);
+  await pg2.waitForSelector('#pages .pg');
+  ok(await pg2.evaluate(() => typeof ImageDecoder === 'undefined'), 'segunda página simula navegador sem ImageDecoder');
+  await pg2.click('#tabs button:has-text("Inicialização")');
+  await pg2.click('#palette button:has-text("Animação GIF")');
+  const [fcn] = await Promise.all([pg2.waitForEvent('filechooser'), pg2.click('#props button:has-text("Importar GIF")')]);
+  await fcn.setFiles(OUT + '/balanco.gif');
+  await pg2.waitForSelector('dialog[open] button.pri');
+  ok(/30 quadros/.test(await pg2.locator('dialog').innerText()), 'GIF lido sem ImageDecoder (decodificador próprio): 30 quadros');
+  await pg2.click('dialog button.pri');
+  await pg2.waitForFunction(() => S.layout.splash.w.filter(w => w.t === 'seq' && w.frames > 0).length >= 1 && S.layout.splash.w.some(w => w.t === 'seq' && w.frames > 0 && w.anim.name !== 'balanco'), null, { timeout: 30000 });
+  ok(true, 'GIF convertido e enviado sem ImageDecoder');
+  const [fcb] = await Promise.all([pg2.waitForEvent('filechooser'), pg2.click('#props button:has-text("Importar GIF")')]);
+  await fcb.setFiles(OUT + '/falso.mp4');
+  await pg2.waitForFunction(() => document.querySelector('dialog').open && /não foi possível/i.test(document.querySelector('dialog').innerText), null, { timeout: 25000 });
+  const errTxt = await pg2.locator('dialog').innerText();
+  ok(/codec|formato/i.test(errTxt) && /ffmpeg/.test(errTxt), 'arquivo que o navegador não abre: erro explica o motivo e mostra como converter');
+  await pg2.close();
+
   // --- restaurar padrão
   await page.click('#bDefault');
   await page.waitForFunction(() => S.layout && S.layout.name === 'RevDash padrão' && !S.layout.pages.some(p => p.w.some(w => w.item === 'obd.oil_temp')), null, { timeout: 6000 });

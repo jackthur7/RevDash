@@ -428,30 +428,112 @@ function seqProps(w){const a=w.anim||(w.anim={name:'',fps:10});const lim=S.info.
   kids.push(h('div',{class:'note'},`Aceita GIF, WebP animado, APNG, MP4/WebM (se o navegador abrir) ou várias imagens numeradas. Convertido aqui no navegador: até ${lim.animFrames} quadros, ${lim.seqFps} q/s, ≤ ${Math.round(lim.mediaBytes/1024)} kB por quadro. Os quadros ficam na memória flash e são lidos um de cada vez.`));return kids}
 
 // ---- leitura de fontes de midia: devolve {count,dur,w,h,label,frameAt(t)->canvas|img} ----
-function openVideo(f){return new Promise((res,rej)=>{const v=document.createElement('video');v.muted=true;v.preload='auto';v.playsInline=true;v.src=URL.createObjectURL(f);
-  v.onerror=()=>rej(new Error('o navegador não consegue abrir este vídeo (use MP4 H.264 no Chrome/Edge/Safari, ou WebM; o Chromium de código aberto não decodifica H.264 — ou converta antes com tools/video2frames.py)'));
-  v.onloadedmetadata=async()=>{
-    if(!isFinite(v.duration)){await new Promise(r=>{v.ontimeupdate=()=>{v.ontimeupdate=null;r()};v.currentTime=1e7});v.currentTime=0;await new Promise(r=>{v.onseeked=r})}   // WebM gravado pelo navegador nao informa a duracao
-    const d=v.duration;if(!isFinite(d)||d<=0)return rej(new Error('duração do vídeo desconhecida'));
-    res({kind:'video',count:Infinity,dur:d,w:v.videoWidth,h:v.videoHeight,label:`vídeo de ${d.toFixed(1)} s, ${v.videoWidth}×${v.videoHeight}`,
-      async frameAt(t){await new Promise(r=>{v.onseeked=r;v.currentTime=Math.min(d-0.01,Math.max(0,t))});const cv=document.createElement('canvas');cv.width=v.videoWidth;cv.height=v.videoHeight;cv.getContext('2d').drawImage(v,0,0);return cv}})}})}
+// Vídeo: o <video> fica na página (escondido) — Safari/Firefox não pintam quadros de vídeo solto — e toda espera tem tempo limite,
+// para nunca ficar "pendurado" em silêncio. Buscar a posição em que o vídeo já está NÃO dispara "seeked" (Safari/Firefox): trata-se à parte.
+const VIDEO_HELP='Formatos de vídeo dependem do navegador: MP4 H.264 e WebM (VP8/VP9) abrem na maioria; HEVC/H.265 (vídeos de iPhone, .mov), ProRes, AV1 antigo e vídeos HDR muitas vezes NÃO abrem.';
+function seekVideo(v,t){return new Promise((res,rej)=>{
+  if(Math.abs(v.currentTime-t)<0.002&&v.readyState>=2)return res();
+  let done=false;const fin=e=>{if(done)return;done=true;clearTimeout(tt);v.onseeked=null;e?rej(e):setTimeout(res,25)};   // 25 ms: deixa o quadro ser pintado
+  const tt=setTimeout(()=>fin(new Error('tempo esgotado ao buscar um quadro do vídeo (o navegador não conseguiu decodificá-lo)')),10000);
+  v.onseeked=()=>fin(null);v.currentTime=t})}
+function openVideo(f){return new Promise((res,rej)=>{
+  const v=document.createElement('video');v.muted=true;v.defaultMuted=true;v.preload='auto';v.playsInline=true;v.setAttribute('playsinline','');
+  v.style.cssText='position:fixed;left:-9999px;top:0;width:4px;height:4px;opacity:0;pointer-events:none';document.body.append(v);
+  const url=URL.createObjectURL(f);let ended=false;
+  const fail=m=>{if(ended)return;ended=true;clearTimeout(to);v.remove();URL.revokeObjectURL(url);rej(new Error(m))};
+  const to=setTimeout(()=>fail('tempo esgotado ao abrir o vídeo: o navegador não conseguiu decodificar este arquivo. '+VIDEO_HELP),20000);
+  v.onerror=()=>fail(v.error&&v.error.code===4?'o navegador não suporta o formato/codec deste vídeo. '+VIDEO_HELP:'erro ao ler o vídeo (arquivo corrompido ou formato não suportado). '+VIDEO_HELP);
+  v.onloadeddata=async()=>{if(ended)return;try{
+    if(!isFinite(v.duration)){await new Promise(r=>{v.ontimeupdate=()=>{v.ontimeupdate=null;r()};v.currentTime=1e7});await seekVideo(v,0.001)}   // WebM gravado pelo navegador nao informa a duracao
+    const d=v.duration;if(!isFinite(d)||d<=0)return fail('duração do vídeo desconhecida');
+    if(!v.videoWidth)return fail('este arquivo não tem imagem de vídeo (só áudio?) ou o codec de vídeo não é suportado. '+VIDEO_HELP);
+    const k=Math.min(1,640/Math.max(v.videoWidth,v.videoHeight)),W=Math.max(1,Math.round(v.videoWidth*k)),H=Math.max(1,Math.round(v.videoHeight*k));   // reduz já na captura (4K não precisa de 33 MB por quadro)
+    clearTimeout(to);ended=true;
+    res({kind:'video',count:Infinity,dur:d,w:W,h:H,label:`vídeo de ${d.toFixed(1)} s, ${v.videoWidth}×${v.videoHeight}`,
+      async frameAt(t){await seekVideo(v,Math.min(d-0.05,Math.max(0,t)));const cv=document.createElement('canvas');cv.width=W;cv.height=H;cv.getContext('2d').drawImage(v,0,0,W,H);return cv}})
+  }catch(e){fail(e.message)}};
+  v.src=url})}
+
+// ---- GIF decodificado em JavaScript (para navegadores sem ImageDecoder, ou GIFs que ele recusa) ----
+function lzwDecode(minCode,data,npix){const clear=1<<minCode,eoi=clear+1;let size=minCode+1,mask=(1<<size)-1,next=eoi+1;
+  const prefix=new Uint16Array(4096),suffix=new Uint8Array(4096),stack=new Uint8Array(4097),out=new Uint8Array(npix);
+  for(let i=0;i<clear;i++)suffix[i]=i;
+  let op=0,bits=0,acc=0,old=-1,first=0,ip=0;
+  while(op<npix){
+    while(bits<size&&ip<data.length){acc|=data[ip++]<<bits;bits+=8}
+    if(bits<size)break;
+    let code=acc&mask;acc>>=size;bits-=size;
+    if(code===clear){size=minCode+1;mask=(1<<size)-1;next=eoi+1;old=-1;continue}
+    if(code===eoi)break;
+    if(old===-1){out[op++]=suffix[code];old=code;first=code;continue}
+    const inCode=code;let sp=0;
+    if(code>=next){stack[sp++]=first;code=old}
+    while(code>=clear){stack[sp++]=suffix[code];code=prefix[code]}
+    first=suffix[code];stack[sp++]=first;
+    if(next<4096){prefix[next]=old;suffix[next]=first;next++;if((next&mask)===0&&size<12){size++;mask=(1<<size)-1}}
+    old=inCode;
+    while(sp>0&&op<npix)out[op++]=stack[--sp]}
+  return out}
+function parseGif(b){
+  const sig=String.fromCharCode(b[0],b[1],b[2],b[3],b[4],b[5]);if(sig!=='GIF87a'&&sig!=='GIF89a')throw new Error('não é um GIF válido');
+  const W=b[6]|(b[7]<<8),H=b[8]|(b[9]<<8),fl=b[10];let p=13,gct=null;
+  if(fl&0x80){const n=3<<((fl&7)+1);gct=b.subarray(p,p+n);p+=n}
+  const frames=[];let gce=null;
+  while(p<b.length){const t=b[p++];
+    if(t===0x3B)break;
+    if(t===0x21){const lab=b[p++];if(lab===0xF9)gce={disposal:(b[p+1]>>2)&7,transp:(b[p+1]&1)?b[p+4]:-1,delay:b[p+2]|(b[p+3]<<8)};
+      while(p<b.length&&b[p]!==0)p+=b[p]+1;p++;continue}
+    if(t!==0x2C)throw new Error('GIF com estrutura inesperada');
+    const x=b[p]|(b[p+1]<<8),y=b[p+2]|(b[p+3]<<8),w=b[p+4]|(b[p+5]<<8),h=b[p+6]|(b[p+7]<<8),pf=b[p+8];p+=9;
+    let ct=gct;if(pf&0x80){const n=3<<((pf&7)+1);ct=b.subarray(p,p+n);p+=n}
+    if(!ct)throw new Error('GIF sem tabela de cores');
+    const minCode=b[p++];const parts=[];let total=0;
+    while(p<b.length&&b[p]!==0){const n=b[p];parts.push(b.subarray(p+1,p+1+n));total+=n;p+=n+1}p++;
+    const data=new Uint8Array(total);let o=0;parts.forEach(a=>{data.set(a,o);o+=a.length});
+    let idx=lzwDecode(minCode,data,w*h);
+    if(pf&0x40){const out=new Uint8Array(w*h);let row=0;for(const [start,step] of [[0,8],[4,8],[2,4],[1,2]])for(let r=start;r<h;r+=step){out.set(idx.subarray(row*w,(row+1)*w),r*w);row++}idx=out}
+    frames.push({x,y,w,h,idx,ct,transp:gce?gce.transp:-1,disposal:gce?gce.disposal:0,delay:gce?gce.delay:10});gce=null}
+  return {W,H,frames}}
+async function openGifJs(f){
+  const g=parseGif(new Uint8Array(await f.arrayBuffer()));const n=g.frames.length;
+  if(n<2)throw new Error('o arquivo tem um só quadro; escolha um GIF/vídeo animado ou várias imagens');
+  const cum=[0];g.frames.forEach(fr=>cum.push(cum[cum.length-1]+(fr.delay<=1?10:fr.delay)/100));   // como os navegadores: atraso 0/1 centésimo vira 0,1 s
+  const cv=document.createElement('canvas');cv.width=g.W;cv.height=g.H;const c=cv.getContext('2d',{willReadFrequently:true});
+  let cur=-1,snap=null;
+  const draw=k=>{
+    if(k>0){const p=g.frames[k-1];if(p.disposal===2)c.clearRect(p.x,p.y,p.w,p.h);else if(p.disposal===3&&snap)c.putImageData(snap,0,0)}
+    const fr=g.frames[k];snap=fr.disposal===3?c.getImageData(0,0,g.W,g.H):null;
+    const id=new ImageData(fr.w,fr.h);const d=id.data,ct=fr.ct;
+    for(let i=0;i<fr.w*fr.h;i++){const ix=fr.idx[i];if(ix===fr.transp){d[i*4+3]=0;continue}d[i*4]=ct[ix*3];d[i*4+1]=ct[ix*3+1];d[i*4+2]=ct[ix*3+2];d[i*4+3]=255}
+    const t=document.createElement('canvas');t.width=fr.w;t.height=fr.h;t.getContext('2d').putImageData(id,0,0);c.drawImage(t,fr.x,fr.y)};
+  return {kind:'anim',count:n,dur:cum[n],times:cum,w:g.W,h:g.H,label:`GIF: ${n} quadros, ${cum[n].toFixed(1)} s, ${g.W}×${g.H}`,
+    async frameAt(t){let i=0;while(i<n-1&&cum[i+1]<=t)i++;
+      if(i<=cur){c.clearRect(0,0,g.W,g.H);cur=-1;snap=null}
+      for(let k=cur+1;k<=i;k++)draw(k);cur=i;
+      const o=document.createElement('canvas');o.width=g.W;o.height=g.H;o.getContext('2d').drawImage(cv,0,0);return o}}}
+const isGifFile=f=>f.type==='image/gif'||/\.gif$/i.test(f.name);
 async function openAnimImage(f){
-  if(typeof ImageDecoder==='undefined')throw new Error('este navegador não decodifica GIF/WebP animado (use Chrome, Edge ou Safari recentes) — ou converta antes com tools/video2frames.py');
   const type=f.type||(/\.gif$/i.test(f.name)?'image/gif':/\.webp$/i.test(f.name)?'image/webp':'image/png');
-  const dec=new ImageDecoder({data:await f.arrayBuffer(),type});await dec.tracks.ready;const count=dec.tracks.selectedTrack.frameCount;
-  if(count<2)throw new Error('o arquivo tem um só quadro; escolha um GIF/vídeo animado ou várias imagens');
-  const cum=[0];let w=0,h=0;for(let i=0;i<count;i++){const im=(await dec.decode({frameIndex:i})).image;cum.push(cum[i]+((im.duration||0)/1e6||0.04));w=im.displayWidth;h=im.displayHeight;im.close()}
-  const dur=cum[count];
-  return {kind:'anim',count,dur,w,h,label:`${count} quadros, ${dur.toFixed(1)} s, ${w}×${h}`,
-    async frameAt(t){let i=0;while(i<count-1&&cum[i+1]<=t)i++;const im=(await dec.decode({frameIndex:i})).image;const cv=document.createElement('canvas');cv.width=im.displayWidth;cv.height=im.displayHeight;cv.getContext('2d').drawImage(im,0,0);im.close();return cv}}}
+  if(typeof ImageDecoder!=='undefined'){
+    try{
+      const dec=new ImageDecoder({data:await f.arrayBuffer(),type});await dec.tracks.ready;const count=dec.tracks.selectedTrack.frameCount;
+      if(count<2)throw new Error('o arquivo tem um só quadro; escolha um GIF/vídeo animado ou várias imagens');
+      const cum=[0];let w=0,h=0;for(let i=0;i<count;i++){const im=(await dec.decode({frameIndex:i})).image;cum.push(cum[i]+(((im.duration||0)/1e6)>=0.02?(im.duration/1e6):(f.type==='image/gif'||/\.gif$/i.test(f.name)?0.1:0.04)));w=im.displayWidth;h=im.displayHeight;im.close()}
+      const dur=cum[count];
+      return {kind:'anim',count,dur,w,h,label:`${count} quadros, ${dur.toFixed(1)} s, ${w}×${h}`,
+        async frameAt(t){let i=0;while(i<count-1&&cum[i+1]<=t)i++;const im=(await dec.decode({frameIndex:i})).image;const cv=document.createElement('canvas');cv.width=im.displayWidth;cv.height=im.displayHeight;cv.getContext('2d').drawImage(im,0,0);im.close();return cv}}
+    }catch(e){if(!isGifFile(f)||/só um quadro/.test(e.message))throw e}   // GIF que o ImageDecoder recusa: tenta o decodificador próprio
+  }
+  if(isGifFile(f))return openGifJs(f);
+  throw new Error('este navegador não consegue ler '+(type==='image/webp'?'WebP animado':type==='image/png'?'APNG':'este tipo de imagem animada')+' (falta o recurso ImageDecoder; Chrome/Edge recentes têm). Converta para GIF, WebM ou MP4, ou use tools/video2frames.py')}
 async function openSource(files){
   const f0=files[0];
   if(files.length>1||(f0.type.startsWith('image/')&&!/gif|webp|png/.test(f0.type))){
     const fs=[...files].sort((x,y)=>x.name.localeCompare(y.name,undefined,{numeric:true}));const ims=[];for(const f of fs)ims.push(await loadImg(f));
     if(ims.length<2)throw new Error('envie ao menos 2 imagens (ou um GIF/vídeo)');
     return {kind:'images',count:ims.length,dur:ims.length*0.1,w:ims[0].naturalWidth,h:ims[0].naturalHeight,label:ims.length+' imagens, '+ims[0].naturalWidth+'×'+ims[0].naturalHeight,async frameAt(t){return ims[Math.min(ims.length-1,Math.floor(t/0.1+1e-6))]}}}
-  if(f0.type.startsWith('video/')||/\.(mp4|webm|mov|m4v)$/i.test(f0.name))return openVideo(f0);
-  return openAnimImage(f0)}
+  if(f0.type.startsWith('image/')||/\.(gif|webp|apng|png)$/i.test(f0.name))return openAnimImage(f0);
+  return openVideo(f0)}   // qualquer outro tipo (mp4, webm, mov, mkv...): o navegador decide se consegue abrir
 // instantes da fonte que viram quadros
 function mediaPlan(src,st){const span=Math.max(0.05,src.dur-st.start);let n,fps;
   if(st.mode==='cut'){fps=st.fps;n=Math.min(st.n,Math.floor(span*fps+1e-6));const maxN=src.count===Infinity?1e9:src.count;n=Math.min(n,maxN)}
@@ -461,9 +543,18 @@ function fitDims(sw,sh,maxW,maxH,n,bpp,budget){const lim=S.info.limits.mediaByte
   k=Math.min(k,Math.sqrt(lim/(bpp*sw*sh+1)),Math.sqrt(Math.max(1,budget)/(n*bpp*sw*sh+1)))*0.985;
   return {w:Math.max(8,Math.floor(sw*k)),h:Math.max(8,Math.floor(sh*k))}}
 function oldSeqBytes(name,n){let t=0;for(let i=0;i<n;i++){const f=S.files.find(x=>x.name===seqFile(name,i));if(f)t+=f.size}return t}
+const withTimeout=(p,ms,msg)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error(msg)),ms))]);
+// Falha ao abrir a midia: explica o motivo, o que o editor aceita e como converter fora do navegador
+function importError(msg,files){const dlg=$('#dlg');const nm=files&&files[0]?files[0].name.replace(/[^A-Za-z0-9._ -]/g,'_'):'entrada.mp4';
+  dlg.replaceChildren(h('h2',{},'Não foi possível importar este arquivo'),h('div',{class:'warnbox',style:'border-color:var(--er)'},msg),
+    h('div',{class:'note'},h('b',{},'O que o editor aceita:'),' GIF (qualquer navegador), WebP animado e APNG (só Chrome/Edge/Safari recentes), MP4/WebM/MOV conforme o codec do navegador, ou várias imagens numeradas. Não há som nem reprodução de vídeo no RevDash: só uma sequência curta de quadros.'),
+    h('div',{class:'note',style:'margin-top:6px'},h('b',{},'Alternativa:'),' converta o arquivo antes e importe o resultado. Com o ffmpeg (grátis), por exemplo:'),
+    h('pre',{style:'white-space:pre-wrap;font-size:12px;background:var(--pn2);padding:6px;border-radius:6px;user-select:all'},`ffmpeg -i "${nm}" -t 5 -vf "fps=10,scale=320:-1" saida.gif`),
+    h('div',{class:'note'},'ou gere um pacote de tema direto, sem o navegador: ',h('code',{},'python3 tools/video2frames.py arquivo --name meunome --frames 20 --fps 8'),' e importe o .revdash.json em Temas.'),
+    h('div',{class:'row'},h('button',{onclick:()=>dlg.close()},'Fechar')));dlg.showModal()}
 async function importMedia(w,kind){
   const files=await pickFile('.gif,.webp,.apng,.png,.jpg,.jpeg,.mp4,.webm,.mov,.m4v,image/*,video/*',true);if(!files.length)return;
-  let src;try{toast('Lendo o arquivo…','o');src=await openSource(files)}catch(e){return toast('Falha: '+e.message,'')}
+  let src;try{toast('Lendo o arquivo…','o');src=await withTimeout(openSource(files),60000,'tempo esgotado ao ler o arquivo (muito grande ou formato não suportado pelo navegador)')}catch(e){S.msg=[];renderMsgs();return importError(e.message,files)}
   S.msg=[];renderMsgs();await refreshFiles();
   const lim=S.info.limits,a=w.anim||(w.anim={});const rpm=kind==='rpm';
   const bgDef=rpm?(curPage().bg||L().bg):(isSplash()?(S.layout.splash.bg||L().bg):(curPage().bg||L().bg));
@@ -477,7 +568,8 @@ async function importMedia(w,kind){
     const per=12+d.w*d.h*bpp;info.textContent=p.n<2?'Com estes ajustes sobram menos de 2 quadros: aumente "Quadros", diminua "Início" ou reduza os quadros por segundo.':
       `${p.n} quadros${st.mode==='cut'?` a ${p.fps} q/s = ${(p.n/p.fps).toFixed(1)} s do trecho escolhido`:` espalhados por todo o trecho (${(src.dur-st.start).toFixed(1)} s)`} · cada quadro ${d.w}×${d.h} px, ${Math.round(per/1024)} kB · total ${Math.round(per*p.n/1024)} kB (livre: ${Math.round(budget()/1024)} kB).`;
     goBtn.disabled=p.n<2}
-  const rows=[h('h2',{},'Importar animação'),h('div',{class:'note'},'Fonte: '+src.label+'. O RevDash não reproduz GIF/MP4: os quadros são reduzidos e convertidos aqui no navegador (RGB565) e depois tocam da memória flash.'),
+  const rows=[h('h2',{},'Importar animação'),h('div',{class:'note'},'Fonte: '+src.label+'. O RevDash não reproduz GIF/MP4 nem tem som: os quadros são reduzidos e convertidos aqui no navegador (RGB565) e depois tocam da memória flash.'),
+    h('details',{class:'note'},h('summary',{},'Formatos aceitos e limitações'),h('div',{},'GIF: qualquer navegador. WebP animado / APNG: só navegadores com ImageDecoder (Chrome, Edge, Safari recentes). MP4/WebM/MOV: depende do codec do navegador (H.264 e VP8/VP9 costumam abrir; HEVC/H.265 de iPhone e ProRes geralmente não). Vídeo longo ou em alta resolução demora mais para converter. Se falhar, converta antes (ffmpeg ou tools/video2frames.py).')),
     h('div',{class:'row'},h('label',{style:'min-width:130px'},'Como caber'),h('select',{onchange:e=>{st.mode=e.target.value;upd();sub.style.display=st.mode==='cut'?'':'none'}},
       h('option',{value:'cut',selected:st.mode==='cut'},'Cortar: usar só um trecho (mantém a velocidade)'),h('option',{value:'sum',selected:st.mode==='sum'},'Resumir: pular quadros e usar tudo'))),
     h('div',{class:'row'},h('label',{style:'min-width:130px'},'Máx. de quadros'),num('n',2,lim.animFrames),h('label',{style:'min-width:90px'},'Início (s)'),num('start',0,Math.max(0,Math.floor(src.dur*10)/10-0.1),0.1))];
