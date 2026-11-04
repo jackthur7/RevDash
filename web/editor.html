@@ -566,9 +566,13 @@ function mediaPlan(src,st){const span=Math.max(0.05,src.dur-st.start);let n,fps;
   if(st.mode==='cut'){fps=st.fps;n=Math.min(st.n,Math.floor(span*fps+1e-6));const maxN=src.count===Infinity?1e9:src.count;n=Math.min(n,maxN)}
   else{n=Math.min(st.n,src.count===Infinity?st.n:src.count);fps=Math.max(1,Math.min(S.info.limits.seqFps,Math.round(n/span)))}
   n=Math.max(0,n);const times=[];for(let i=0;i<n;i++)times.push(st.mode==='cut'?st.start+i/fps:st.start+span*i/n);return {n,fps,times}}
-function fitDims(sw,sh,maxW,maxH,n,bpp,budget){const lim=S.info.limits.mediaBytes;let k=Math.min(maxW/sw,maxH/sh,1);
+function fitDims(sw,sh,maxW,maxH,n,bpp,budget,up){const lim=S.info.limits.mediaBytes;let k=Math.min(maxW/sw,maxH/sh,up?8:1);
   k=Math.min(k,Math.sqrt(lim/(bpp*sw*sh+1)),Math.sqrt(Math.max(1,budget)/(n*bpp*sw*sh+1)))*0.985;
   return {w:Math.max(8,Math.floor(sw*k)),h:Math.max(8,Math.floor(sh*k))}}
+// Redução em etapas (metade por vez) com interpolação alta: evita o serrilhado/"pixelado" de reduzir de uma vez
+function smoothDraw(c,im,W,H){let sw=im.width||im.naturalWidth,sh=im.height||im.naturalHeight,src=im;
+  while(sw/2>=W&&sh/2>=H){const t=document.createElement('canvas');t.width=Math.max(1,Math.round(sw/2));t.height=Math.max(1,Math.round(sh/2));const x=t.getContext('2d');x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';x.drawImage(src,0,0,t.width,t.height);src=t;sw=t.width;sh=t.height}
+  c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';c.drawImage(src,0,0,W,H)}
 function oldSeqBytes(name,n){let t=0;for(let i=0;i<n;i++){const f=S.files.find(x=>x.name===seqFile(name,i));if(f)t+=f.size}return t}
 const withTimeout=(p,ms,msg)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error(msg)),ms))]);
 // Falha ao abrir a midia: explica o motivo, o que o editor aceita e como converter fora do navegador
@@ -585,15 +589,17 @@ async function importMedia(w,kind){
   S.msg=[];renderMsgs();await refreshFiles();
   const lim=S.info.limits,a=w.anim||(w.anim={});const rpm=kind==='rpm';
   const bgDef=rpm?(curPage().bg||L().bg):(isSplash()?(S.layout.splash.bg||L().bg):(curPage().bg||L().bg));
-  const st={mode:rpm?'sum':'cut',fps:Math.min(lim.seqFps,10),n:Math.min(lim.animFrames,rpm?8:16),start:0,maxW:rpm?Math.min(w.w,150):Math.min(w.w>=16?w.w:96,320),maxH:rpm?Math.min(w.h,170):Math.min(w.h>=16?w.h:136,240),alpha:false,bg:bgDef,fit:!rpm};
-  if(!rpm&&w.frames===0){st.maxW=Math.max(st.maxW,96);st.maxH=Math.max(st.maxH,136)}
+  const st={mode:rpm?'sum':'cut',fps:Math.min(lim.seqFps,10),n:Math.min(lim.animFrames,rpm?8:16),start:0,maxW:rpm?w.w:320,maxH:rpm?w.h:240,up:false,alpha:false,bg:bgDef,fit:!rpm};   // animação solta: tela inteira (reduz só se não couber na memória); RPM: tamanho do instrumento
   const name=rpm?(a.src==='files'&&a.name?a.name:uniqueAnimName('anim',w)):(animNameOk(a.name)?a.name:uniqueAnimName(animNameFrom(files[0].name),w));
   const dlg=$('#dlg');const info=h('div',{class:'note'}),prog=h('div',{class:'prog'},h('i')),goBtn=h('button',{class:'pri'},'Converter e enviar');
-  const num=(k,min,max,step)=>h('input',{type:'number',min,max,step:step||1,value:st[k],onchange:e=>{st[k]=Math.max(min,Math.min(max,+e.target.value||min));e.target.value=st[k];upd()}});
-  const budget=()=>Math.max(0,S.fs.total-S.fs.used+oldSeqBytes(name,rpm?(w.frames||0):(w.frames||0))-24576);
-  function upd(){const p=mediaPlan(src,st);const bpp=st.alpha?3:2;const d=p.n>=2?fitDims(src.w,src.h,st.maxW,st.maxH,p.n,bpp,budget()):{w:0,h:0};
+  const num=(k,min,max,step)=>h('input',{type:'number','data-k':k,min,max,step:step||1,value:st[k],onchange:e=>{st[k]=Math.max(min,Math.min(max,+e.target.value||min));e.target.value=st[k];upd()}});
+  const budget=()=>Math.max(0,S.fs.total-S.fs.used+oldSeqBytes(name,rpm?(w.frames||0):(w.frames||0))-65536);
+  function upd(){const p=mediaPlan(src,st);const bpp=st.alpha?3:2;const d=p.n>=2?fitDims(src.w,src.h,st.maxW,st.maxH,p.n,bpp,budget(),st.up):{w:0,h:0};
     const per=12+d.w*d.h*bpp;info.textContent=p.n<2?'Com estes ajustes sobram menos de 2 quadros: aumente "Quadros", diminua "Início" ou reduza os quadros por segundo.':
       `${p.n} quadros${st.mode==='cut'?` a ${p.fps} q/s = ${(p.n/p.fps).toFixed(1)} s do trecho escolhido`:` espalhados por todo o trecho (${(src.dur-st.start).toFixed(1)} s)`} · cada quadro ${d.w}×${d.h} px, ${Math.round(per/1024)} kB · total ${Math.round(per*p.n/1024)} kB (livre: ${Math.round(budget()/1024)} kB).`;
+    if(p.n>=2){const want=fitDims(src.w,src.h,st.maxW,st.maxH,1,bpp,1e9,st.up);   // tamanho que o usuario pediu, sem limite de memoria
+      if(d.w<want.w-2||d.h<want.h-2){const n2=Math.max(2,Math.round(p.n/2)),d2=fitDims(src.w,src.h,st.maxW,st.maxH,n2,bpp,budget(),st.up);
+        info.textContent+=` Limitado pela memória de ${Math.round(lim.mediaBytes/1024)} kB por quadro e do armazenamento: para uma imagem maior use menos quadros (com ${n2} quadros: ${d2.w}×${d2.h} px).`}}
     goBtn.disabled=p.n<2}
   const rows=[h('h2',{},'Importar animação'),h('div',{class:'note'},'Fonte: '+src.label+'. O RevDash não reproduz GIF/MP4 nem tem som: os quadros são reduzidos e convertidos aqui no navegador (RGB565) e depois tocam da memória flash.'),
     h('details',{class:'note'},h('summary',{},'Formatos aceitos e limitações'),h('div',{},'GIF: qualquer navegador. WebP animado / APNG: só navegadores com ImageDecoder (Chrome, Edge, Safari recentes). MP4/WebM/MOV: depende do codec do navegador (H.264 e VP8/VP9 costumam abrir; HEVC/H.265 de iPhone e ProRes geralmente não). Vídeo longo ou em alta resolução demora mais para converter. Se falhar, converta antes (ffmpeg ou tools/video2frames.py).')),
@@ -601,7 +607,8 @@ async function importMedia(w,kind){
       h('option',{value:'cut',selected:st.mode==='cut'},'Cortar: usar só um trecho (mantém a velocidade)'),h('option',{value:'sum',selected:st.mode==='sum'},'Resumir: pular quadros e usar tudo'))),
     h('div',{class:'row'},h('label',{style:'min-width:130px'},'Máx. de quadros'),num('n',2,lim.animFrames),h('label',{style:'min-width:90px'},'Início (s)'),num('start',0,Math.max(0,Math.floor(src.dur*10)/10-0.1),0.1))];
   const sub=h('div',{class:'row',style:st.mode==='cut'?'':'display:none'},h('label',{style:'min-width:130px'},'Quadros por segundo'),num('fps',1,lim.seqFps));
-  rows.push(sub,h('div',{class:'row'},h('label',{style:'min-width:130px'},'Tamanho máx. (px)'),num('maxW',8,320),h('span',{},'×'),num('maxH',8,240)),
+  rows.push(sub,h('div',{class:'row'},h('label',{style:'min-width:130px'},'Tamanho máx. (px)'),num('maxW',8,320),h('span',{},'×'),num('maxH',8,240),h('button',{title:'Tela inteira do RevDash',onclick:()=>{st.maxW=320;st.maxH=240;dlg.querySelectorAll('input[data-k]').forEach(i=>{i.value=st[i.dataset.k]});upd()}},'Tela cheia')),
+    h('label',{class:'note'},h('input',{type:'checkbox',onchange:e=>{st.up=e.target.checked;upd()}}),' ampliar se o vídeo for menor que o tamanho máximo (fica mais borrado)'),
     h('div',{class:'row'},h('label',{style:'min-width:130px'},'Fundo'),h('select',{onchange:e=>{st.alpha=e.target.value==='alpha';upd();bgIn.disabled=st.alpha}},h('option',{value:'bg',selected:!st.alpha},'Pintar com a cor ao lado (menor)'),h('option',{value:'alpha',selected:st.alpha},'Transparente (50% maior)')),
       (()=>{return null})()));
   const bgIn=h('input',{type:'color',value:st.bg,oninput:e=>{st.bg=e.target.value}});rows.push(h('div',{class:'row'},h('label',{style:'min-width:130px'},'Cor de fundo'),bgIn,h('span',{class:'note'},'use a cor do fundo da tela onde a animação vai ficar')));
@@ -609,11 +616,11 @@ async function importMedia(w,kind){
   rows.push(info,prog,h('div',{class:'row'},goBtn,h('button',{onclick:()=>dlg.close()},'Cancelar')));
   dlg.replaceChildren(...rows);dlg.showModal();upd();
   goBtn.onclick=async()=>{goBtn.disabled=true;const bar=prog.firstChild;try{
-    const p=mediaPlan(src,st);const bpp=st.alpha?3:2;const d=fitDims(src.w,src.h,st.maxW,st.maxH,p.n,bpp,budget());const bins=[];
+    const p=mediaPlan(src,st);const bpp=st.alpha?3:2;const d=fitDims(src.w,src.h,st.maxW,st.maxH,p.n,bpp,budget(),st.up);const bins=[];
     for(let i=0;i<p.n;i++){info.textContent=`Convertendo quadro ${i+1}/${p.n}…`;bar.style.width=(i/p.n*50)+'%';const im=await src.frameAt(p.times[i]);
-      const cv=document.createElement('canvas');cv.width=d.w;cv.height=d.h;const c=cv.getContext('2d');if(!st.alpha){c.fillStyle=st.bg;c.fillRect(0,0,d.w,d.h)}c.drawImage(im,0,0,d.w,d.h);bins.push(toBin(cv,st.alpha,st.alpha))}
+      const cv=document.createElement('canvas');cv.width=d.w;cv.height=d.h;const c=cv.getContext('2d');if(!st.alpha){c.fillStyle=st.bg;c.fillRect(0,0,d.w,d.h)}smoothDraw(c,im,d.w,d.h);bins.push(toBin(cv,st.alpha,st.alpha))}
     const big=bins.find(b=>b.length>lim.mediaBytes);if(big)throw new Error('quadro de '+Math.round(big.length/1024)+' kB excede o limite; reduza o tamanho');
-    const need=bins.reduce((x,b)=>x+b.length,0);if(need>budget()+24576-4096)throw new Error('sem espaço no RevDash: precisa de '+Math.round(need/1024)+' kB, livres '+Math.round(budget()/1024)+' kB (apague arquivos na aba Arquivos)');
+    const need=bins.reduce((x,b)=>x+b.length,0);if(need>budget()+65536-4096)throw new Error('sem espaço no RevDash: precisa de '+Math.round(need/1024)+' kB, livres '+Math.round(budget()/1024)+' kB (apague arquivos na aba Arquivos)');
     for(let i=0;i<bins.length;i++){info.textContent=`Enviando quadro ${i+1}/${bins.length}…`;bar.style.width=(50+i/bins.length*50)+'%';await sendFile(seqFile(name,i),bins[i])}
     for(let i=bins.length;i<Math.max(w.frames||0,lim.animFrames);i++)if(S.files.some(x=>x.name===seqFile(name,i)))await api('POST','/api/file/delete','',{name:seqFile(name,i)});  // sobras (ignora "em uso")
     w.frames=bins.length;
