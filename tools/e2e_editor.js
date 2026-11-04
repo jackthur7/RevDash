@@ -195,6 +195,12 @@ const api = async (page, method, path, body) => page.evaluate(async ([m, p, b]) 
   await pg2.click('dialog button.pri');
   await pg2.waitForFunction(() => S.layout.splash.w.filter(w => w.t === 'seq' && w.frames > 0).length >= 1 && S.layout.splash.w.some(w => w.t === 'seq' && w.frames > 0 && w.anim.name !== 'balanco'), null, { timeout: 30000 });
   ok(true, 'GIF convertido e enviado sem ImageDecoder');
+  // WebP animado sem ImageDecoder (decodificador próprio)
+  const [fcw] = await Promise.all([pg2.waitForEvent('filechooser'), pg2.click('#props button:has-text("Importar GIF")')]);
+  await fcw.setFiles(OUT + '/balanco.webp');
+  await pg2.waitForSelector('dialog[open] button.pri');
+  ok(/WebP animado: 20 quadros/.test(await pg2.locator('dialog').innerText()), 'WebP animado lido sem ImageDecoder (decodificador próprio): 20 quadros');
+  await pg2.click('dialog button:has-text("Cancelar")');
   const [fcb] = await Promise.all([pg2.waitForEvent('filechooser'), pg2.click('#props button:has-text("Importar GIF")')]);
   await fcb.setFiles(OUT + '/falso.mp4');
   await pg2.waitForFunction(() => document.querySelector('dialog').open && /não foi possível/i.test(document.querySelector('dialog').innerText), null, { timeout: 25000 });

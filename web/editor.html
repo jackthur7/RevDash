@@ -511,6 +511,32 @@ async function openGifJs(f){
       if(i<=cur){c.clearRect(0,0,g.W,g.H);cur=-1;snap=null}
       for(let k=cur+1;k<=i;k++)draw(k);cur=i;
       const o=document.createElement('canvas');o.width=g.W;o.height=g.H;o.getContext('2d').drawImage(cv,0,0);return o}}}
+// ---- WebP animado em JavaScript: cada quadro (ANMF) vira um WebP estático que qualquer navegador sabe ler; a composição é feita aqui ----
+const isWebpFile=f=>f.type==='image/webp'||/\.webp$/i.test(f.name);
+async function openWebpJs(f){
+  const b=new Uint8Array(await f.arrayBuffer());const tag=(o)=>String.fromCharCode(b[o],b[o+1],b[o+2],b[o+3]);const u24=o=>b[o]|(b[o+1]<<8)|(b[o+2]<<16),u32=o=>(b[o]|(b[o+1]<<8)|(b[o+2]<<16)|(b[o+3]<<24))>>>0;
+  if(tag(0)!=='RIFF'||tag(8)!=='WEBP')throw new Error('não é um WebP válido');
+  let W=0,H=0;const fr=[];let p=12;
+  while(p+8<=b.length){const t=tag(p),n=u32(p+4);const d=p+8;
+    if(t==='VP8X'){W=u24(d+4)+1;H=u24(d+7)+1}
+    else if(t==='ANMF')fr.push({x:u24(d)*2,y:u24(d+3)*2,w:u24(d+6)+1,h:u24(d+9)+1,ms:u24(d+12),dispose:b[d+15]&1,noblend:(b[d+15]>>1)&1,data:b.subarray(d+16,d+n)});
+    p=d+n+(n&1)}
+  if(fr.length<2)throw new Error('o arquivo tem um só quadro; escolha um GIF/vídeo animado ou várias imagens');
+  const cum=[0];fr.forEach(x=>cum.push(cum[cum.length-1]+(x.ms>=20?x.ms:40)/1000));   // atraso 0 -> 40 ms (25 q/s), como o ImageDecoder
+  const le=(v,n)=>{const a=[];for(let i=0;i<n;i++)a.push((v>>(8*i))&255);return a};
+  const stat=x=>{ // WebP estático com os mesmos dados do quadro
+    let q=0,hasAlpha=false;while(q+8<=x.data.length){const t=String.fromCharCode(x.data[q],x.data[q+1],x.data[q+2],x.data[q+3]);if(t==='ALPH'||t==='VP8L')hasAlpha=true;q+=8+((x.data[q+4]|(x.data[q+5]<<8)|(x.data[q+6]<<16)|(x.data[q+7]<<24))>>>0);q+=q&1}
+    const vp8x=[...'VP8X'].map(c=>c.charCodeAt(0)).concat(le(10,4),[hasAlpha?0x10:0,0,0,0],le(x.w-1,3),le(x.h-1,3));
+    const body=[...'WEBP'].map(c=>c.charCodeAt(0));const total=4+vp8x.length+x.data.length;
+    const out=new Uint8Array(8+total);out.set([...'RIFF'].map(c=>c.charCodeAt(0)),0);out.set(le(total,4),4);out.set(body,8);out.set(vp8x,12);out.set(x.data,12+vp8x.length);return out};
+  const cv=document.createElement('canvas');cv.width=W;cv.height=H;const c=cv.getContext('2d',{willReadFrequently:true});let cur=-1;
+  const draw=async k=>{if(k>0&&fr[k-1].dispose){const q=fr[k-1];c.clearRect(q.x,q.y,q.w,q.h)}
+    const x=fr[k];const bmp=await createImageBitmap(new Blob([stat(x)],{type:'image/webp'}));if(x.noblend)c.clearRect(x.x,x.y,x.w,x.h);c.drawImage(bmp,x.x,x.y);bmp.close()};
+  return {kind:'anim',count:fr.length,dur:cum[fr.length],times:cum,w:W,h:H,label:`WebP animado: ${fr.length} quadros, ${cum[fr.length].toFixed(1)} s, ${W}×${H}`,
+    async frameAt(t){let i=0;while(i<fr.length-1&&cum[i+1]<=t)i++;
+      if(i<=cur){c.clearRect(0,0,W,H);cur=-1}
+      for(let k=cur+1;k<=i;k++)await draw(k);cur=i;
+      const o=document.createElement('canvas');o.width=W;o.height=H;o.getContext('2d').drawImage(cv,0,0);return o}}}
 const isGifFile=f=>f.type==='image/gif'||/\.gif$/i.test(f.name);
 async function openAnimImage(f){
   const type=f.type||(/\.gif$/i.test(f.name)?'image/gif':/\.webp$/i.test(f.name)?'image/webp':'image/png');
@@ -522,10 +548,11 @@ async function openAnimImage(f){
       const dur=cum[count];
       return {kind:'anim',count,dur,w,h,label:`${count} quadros, ${dur.toFixed(1)} s, ${w}×${h}`,
         async frameAt(t){let i=0;while(i<count-1&&cum[i+1]<=t)i++;const im=(await dec.decode({frameIndex:i})).image;const cv=document.createElement('canvas');cv.width=im.displayWidth;cv.height=im.displayHeight;cv.getContext('2d').drawImage(im,0,0);im.close();return cv}}
-    }catch(e){if(!isGifFile(f)||/só um quadro/.test(e.message))throw e}   // GIF que o ImageDecoder recusa: tenta o decodificador próprio
+    }catch(e){if(!(isGifFile(f)||isWebpFile(f))||/só um quadro/.test(e.message))throw e}   // o ImageDecoder recusou: tenta o decodificador próprio
   }
   if(isGifFile(f))return openGifJs(f);
-  throw new Error('este navegador não consegue ler '+(type==='image/webp'?'WebP animado':type==='image/png'?'APNG':'este tipo de imagem animada')+' (falta o recurso ImageDecoder; Chrome/Edge recentes têm). Converta para GIF, WebM ou MP4, ou use tools/video2frames.py')}
+  if(isWebpFile(f))return openWebpJs(f);
+  throw new Error('este navegador não consegue ler '+(type==='image/png'?'APNG':'este tipo de imagem animada')+' (falta o recurso ImageDecoder; Chrome/Edge recentes têm). Converta para GIF, WebM ou MP4, ou use tools/video2frames.py')}
 async function openSource(files){
   const f0=files[0];
   if(files.length>1||(f0.type.startsWith('image/')&&!/gif|webp|png/.test(f0.type))){
