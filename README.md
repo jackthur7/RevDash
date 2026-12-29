@@ -2,7 +2,21 @@
 
 Painel automotivo para um **Honda Civic Sport 2019 (2.0 Flex, manual)** em uma placa **ESP32-2432S028R** ("Cheap Yellow Display", tela TFT touch 2,8", 320 × 240 na horizontal). O ESP32 fala **direto com um ELM327 Bluetooth** (sem celular nem internet) e mostra RPM, temperatura, tensão, diagnóstico, uma animação guiada pelo RPM e um shift light. **O visual é configurável pelo navegador** (editor web local no celular ou PC): você escolhe quais informações exibir, como apresentá-las e como organizar as páginas, sem editar C++ nem recompilar.
 
-> **Estado honesto:** tudo aqui foi **compilado e testado no computador** (testes automatizados + simulador). **Nada foi testado na placa nem no carro** — a placa ainda não tinha chegado. Compilar e simular **não provam** que o painel funciona no carro. Veja [`docs/PENDENCIAS.md`](docs/PENDENCIAS.md) para a lista do que só o hardware pode confirmar e [`docs/PLACA_CHEGOU.md`](docs/PLACA_CHEGOU.md) para o roteiro do primeiro dia.
+> **Estado honesto:** tudo aqui foi **compilado e testado no computador** (testes automatizados + simulador). **Nada foi testado na placa nem no carro**: a placa chegou com defeito e foi devolvida. Compilar e simular **não provam** que o painel funciona no carro. Veja [`docs/PENDENCIAS.md`](docs/PENDENCIAS.md) para a lista do que só o hardware pode confirmar e [`docs/PLACA_CHEGOU.md`](docs/PLACA_CHEGOU.md) para o roteiro do primeiro dia.
+
+## Por que criei
+
+Quero ver informações do meu Civic ao vivo, como RPM e temperatura do motor.
+
+## Situação atual
+
+**Projeto pausado** até eu comprar outra placa. O painel funciona no simulador.
+
+**Próximo passo:** medir tempos de aceleração, como 0–100 km/h. A ideia veio depois e ainda não foi implementada.
+
+## Como usei IA
+
+Defini o objetivo e as informações que queria ver. A programação foi feita com o Claude, por isso os commits aparecem no nome dele.
 
 ## O que existe
 
